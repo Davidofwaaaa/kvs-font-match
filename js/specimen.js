@@ -24,6 +24,8 @@
     track: 0,
     kern: 0,
     mass: false,
+    hybrid: false,
+    mix: 0.5,
     link: null
   };
   var serial = 0;
@@ -102,6 +104,8 @@
       state.link.v = lines.filter(function (line) { return line.axis === "v"; }).map(function (line) { return line.value; });
     }
     state.link.mass = state.mass;
+    state.link.hybrid = state.hybrid;
+    state.link.mix = state.mix;
   }
 
   function loadVariation(item, text) {
@@ -117,6 +121,10 @@
     document.getElementById("letters-btn").setAttribute("aria-pressed", "false");
     document.getElementById("guide-btn").setAttribute("aria-pressed", "true");
     document.getElementById("view-guides").setAttribute("aria-pressed", "true");
+    state.hybrid = !!item.hybrid;
+    state.mix = item.mix == null ? 0.5 : item.mix;
+    document.getElementById("hybrid-btn").setAttribute("aria-pressed", state.hybrid ? "true" : "false");
+    document.getElementById("mix").value = String(Math.round(state.mix * 100));
     document.querySelectorAll("#specimen-grids button").forEach(function (button) {
       button.setAttribute("aria-pressed", button.dataset.grid === item.grid ? "true" : "false");
     });
@@ -133,7 +141,9 @@
       grid: grid,
       h: lines.filter(function (line) { return line.axis === "h"; }).map(function (line) { return line.value; }),
       v: lines.filter(function (line) { return line.axis === "v"; }).map(function (line) { return line.value; }),
-      mass: state.mass
+      mass: state.mass,
+      hybrid: state.hybrid,
+      mix: state.mix
     };
   }
 
@@ -764,6 +774,17 @@
   document.getElementById("mass-btn").addEventListener("click", function () {
     state.mass = !state.mass;
     document.getElementById("mass-btn").setAttribute("aria-pressed", state.mass ? "true" : "false");
+    writeBack();
+    draw();
+  });
+  document.getElementById("hybrid-btn").addEventListener("click", function () {
+    state.hybrid = !state.hybrid;
+    document.getElementById("hybrid-btn").setAttribute("aria-pressed", state.hybrid ? "true" : "false");
+    writeBack();
+    draw();
+  });
+  document.getElementById("mix").addEventListener("input", function (event) {
+    state.mix = Number(event.target.value) / 100;
     writeBack();
     draw();
   });
