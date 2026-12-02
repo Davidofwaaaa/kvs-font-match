@@ -212,246 +212,220 @@
     compound.translate(new paper.Point(a.x - b.x, 0));
   }
 
-  function fillMask(path, shiftX, minX, minY, scale, size) {
-    var board = document.createElement("canvas");
-    board.width = size;
-    board.height = size;
-    var g = board.getContext("2d");
-    g.setTransform(scale, 0, 0, -scale, 1 - minX * scale, size - 1 + minY * scale);
-    g.beginPath();
+  function contoursOf(path, flatness) {
+    var contours = [];
+    var current = null;
+    var start = null;
+    var last = null;
+    function push(pt) {
+      if (!current) return;
+      if (!current.length || Math.abs(current[current.length - 1][0] - pt[0]) + Math.abs(current[current.length - 1][1] - pt[1]) > 0.05) {
+        current.push(pt);
+      }
+      last = pt;
+    }
+    function mid(a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+    function curve(p0, p1, p2, p3, depth) {
+      var flat = Math.abs(p0[0] + p3[0] - p1[0] - p2[0]) + Math.abs(p0[1] + p3[1] - p1[1] - p2[1]);
+      if (flat <= flatness || depth > 8) {
+        push(p3);
+        return;
+      }
+      var a = mid(p0, p1);
+      var b = mid(p1, p2);
+      var c = mid(p2, p3);
+      var d = mid(a, b);
+      var e = mid(b, c);
+      var f = mid(d, e);
+      curve(p0, a, d, f, depth + 1);
+      curve(f, e, c, p3, depth + 1);
+    }
     (path.commands || []).forEach(function (command) {
-      var x = (command.x || 0) + shiftX;
-      var x1 = (command.x1 || 0) + shiftX;
-      var x2 = (command.x2 || 0) + shiftX;
-      if (command.type === "M") g.moveTo(x, command.y);
-      else if (command.type === "L") g.lineTo(x, command.y);
-      else if (command.type === "C") g.bezierCurveTo(x1, command.y1, x2, command.y2, x, command.y);
-      else if (command.type === "Q") g.quadraticCurveTo(x1, command.y1, x, command.y);
-      else if (command.type === "Z") g.closePath();
+      if (command.type === "M") {
+        if (current && current.length > 2) contours.push(current);
+        current = [];
+        start = [command.x, command.y];
+        push(start);
+      } else if (!current) {
+        return;
+      } else if (command.type === "L") {
+        push([command.x, command.y]);
+      } else if (command.type === "C") {
+        curve(last, [command.x1, command.y1], [command.x2, command.y2], [command.x, command.y], 0);
+      } else if (command.type === "Q") {
+        curve(last, [command.x1, command.y1], [command.x1, command.y1], [command.x, command.y], 0);
+      } else if (command.type === "Z" && start) {
+        push(start);
+      }
     });
-    g.fill();
-    var pixels = g.getImageData(0, 0, size, size).data;
-    var mask = new Uint8Array(size * size);
-    var i;
-    for (i = 0; i < mask.length; i += 1) mask[i] = pixels[i * 4 + 3] > 128 ? 1 : 0;
-    return mask;
+    if (current && current.length > 2) contours.push(current);
+    return contours;
   }
 
-  function signedField(mask, size) {
-    var inf = 1e6;
-    var d = new Float32Array(size * size);
-    var i;
-    var x;
-    var y;
-    for (i = 0; i < d.length; i += 1) d[i] = inf;
-    for (y = 1; y < size - 1; y += 1) {
-      for (x = 1; x < size - 1; x += 1) {
-        i = y * size + x;
-        if (mask[i] !== mask[i - 1] || mask[i] !== mask[i - size]) d[i] = 0;
-      }
-    }
-    function relax(dir) {
-      var yy;
-      var xx;
-      var index;
-      if (dir > 0) {
-        for (yy = 0; yy < size; yy += 1) {
-          for (xx = 0; xx < size; xx += 1) {
-            index = yy * size + xx;
-            if (xx) d[index] = Math.min(d[index], d[index - 1] + 1);
-            if (yy) d[index] = Math.min(d[index], d[index - size] + 1);
-            if (xx && yy) d[index] = Math.min(d[index], d[index - size - 1] + 1.4142);
-            if (yy && xx + 1 < size) d[index] = Math.min(d[index], d[index - size + 1] + 1.4142);
-          }
-        }
-      } else {
-        for (yy = size - 1; yy >= 0; yy -= 1) {
-          for (xx = size - 1; xx >= 0; xx -= 1) {
-            index = yy * size + xx;
-            if (xx + 1 < size) d[index] = Math.min(d[index], d[index + 1] + 1);
-            if (yy + 1 < size) d[index] = Math.min(d[index], d[index + size] + 1);
-            if (xx + 1 < size && yy + 1 < size) d[index] = Math.min(d[index], d[index + size + 1] + 1.4142);
-            if (yy + 1 < size && xx) d[index] = Math.min(d[index], d[index + size - 1] + 1.4142);
-          }
-        }
-      }
-    }
-    relax(1);
-    relax(-1);
-    var field = new Float32Array(size * size);
-    for (i = 0; i < field.length; i += 1) field[i] = mask[i] ? d[i] : -d[i];
-    return field;
+  function shiftContours(contours, dx) {
+    if (!dx) return contours;
+    return contours.map(function (ring) {
+      return ring.map(function (pt) { return [pt[0] + dx, pt[1]]; });
+    });
   }
 
-  function crossZero(va, vb, ax, ay, bx, by) {
-    var denom = va - vb;
-    var t = Math.abs(denom) < 1e-6 ? 0.5 : va / denom;
-    t = Math.max(0, Math.min(1, t));
-    return [ax + (bx - ax) * t, ay + (by - ay) * t];
-  }
-
-  function smoothLoop(loop) {
-    var current = loop;
-    var pass;
-    for (pass = 0; pass < 4; pass += 1) {
-      current = current.map(function (point, index) {
-        var prev = current[(index - 1 + current.length) % current.length];
-        var next = current[(index + 1) % current.length];
-        return [
-          point[0] * 0.5 + (prev[0] + next[0]) * 0.25,
-          point[1] * 0.5 + (prev[1] + next[1]) * 0.25
-        ];
+  function scaleContours(contours, center, factor) {
+    return contours.map(function (ring) {
+      return ring.map(function (pt) {
+        return [center.x + (pt[0] - center.x) * factor, center.y + (pt[1] - center.y) * factor];
       });
+    });
+  }
+
+  function clipPolygon(points, rect) {
+    function clipEdge(input, inside, hit) {
+      var output = [];
+      if (!input.length) return output;
+      var prev = input[input.length - 1];
+      input.forEach(function (curr) {
+        var inPrev = inside(prev);
+        var inCurr = inside(curr);
+        if (inCurr) {
+          if (!inPrev) output.push(hit(prev, curr));
+          output.push(curr);
+        } else if (inPrev) output.push(hit(prev, curr));
+        prev = curr;
+      });
+      return output;
     }
+    function lerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+    var poly = points;
+    poly = clipEdge(poly, function (pt) { return pt[0] >= rect.x0; }, function (a, b) {
+      var t = (rect.x0 - a[0]) / (b[0] - a[0] || 1e-6);
+      return lerp(a, b, t);
+    });
+    poly = clipEdge(poly, function (pt) { return pt[0] <= rect.x1; }, function (a, b) {
+      var t = (rect.x1 - a[0]) / (b[0] - a[0] || 1e-6);
+      return lerp(a, b, t);
+    });
+    poly = clipEdge(poly, function (pt) { return pt[1] >= rect.y0; }, function (a, b) {
+      var t = (rect.y0 - a[1]) / (b[1] - a[1] || 1e-6);
+      return lerp(a, b, t);
+    });
+    poly = clipEdge(poly, function (pt) { return pt[1] <= rect.y1; }, function (a, b) {
+      var t = (rect.y1 - a[1]) / (b[1] - a[1] || 1e-6);
+      return lerp(a, b, t);
+    });
+    return poly.length > 2 ? poly : null;
+  }
+
+  function clipContours(contours, rect) {
     var kept = [];
-    current.forEach(function (point, index) {
-      if (!index || Math.abs(point[0] - kept[kept.length - 1][0]) + Math.abs(point[1] - kept[kept.length - 1][1]) > 0.85) {
-        kept.push(point);
-      }
+    contours.forEach(function (ring) {
+      var cut = clipPolygon(ring, rect);
+      if (cut) kept.push(cut);
     });
-    return kept.length > 3 ? kept : current;
+    return kept;
   }
 
-  function marchField(field, size) {
-    var segments = [];
-    var y;
-    var x;
-    for (y = 0; y < size - 1; y += 1) {
-      for (x = 0; x < size - 1; x += 1) {
-        var c0 = field[y * size + x];
-        var c1 = field[y * size + x + 1];
-        var c2 = field[(y + 1) * size + x + 1];
-        var c3 = field[(y + 1) * size + x];
-        var code = (c0 > 0 ? 1 : 0) | (c1 > 0 ? 2 : 0) | (c2 > 0 ? 4 : 0) | (c3 > 0 ? 8 : 0);
-        if (!code || code === 15) continue;
-        var e0 = crossZero(c0, c1, x, y, x + 1, y);
-        var e1 = crossZero(c1, c2, x + 1, y, x + 1, y + 1);
-        var e2 = crossZero(c3, c2, x, y + 1, x + 1, y + 1);
-        var e3 = crossZero(c0, c3, x, y, x, y + 1);
-        var pairs = {
-          1: [[e3, e0]],
-          2: [[e0, e1]],
-          3: [[e3, e1]],
-          4: [[e1, e2]],
-          6: [[e0, e2]],
-          7: [[e3, e2]],
-          8: [[e2, e3]],
-          9: [[e0, e2]],
-          11: [[e1, e2]],
-          12: [[e1, e3]],
-          13: [[e0, e1]],
-          14: [[e0, e3]]
-        };
-        var chosen = pairs[code];
-        if (code === 5 || code === 10) {
-          var center = (c0 + c1 + c2 + c3) / 4;
-          chosen = code === 5
-            ? (center > 0 ? [[e3, e2], [e0, e1]] : [[e3, e0], [e1, e2]])
-            : (center > 0 ? [[e0, e2], [e1, e3]] : [[e0, e1], [e2, e3]]);
-        }
-        if (chosen) chosen.forEach(function (pair) { segments.push(pair); });
-      }
-    }
-    function key(point) { return Math.round(point[0] * 8) + ":" + Math.round(point[1] * 8); }
-    var unused = segments.map(function () { return true; });
-    var loops = [];
-    var s;
-    for (s = 0; s < segments.length; s += 1) {
-      if (!unused[s]) continue;
-      var loop = [segments[s][0], segments[s][1]];
-      unused[s] = false;
-      var guard = 0;
-      while (guard < segments.length + 2) {
-        guard += 1;
-        var end = key(loop[loop.length - 1]);
-        if (end === key(loop[0]) && loop.length > 2) break;
-        var found = -1;
-        var k;
-        for (k = 0; k < segments.length; k += 1) {
-          if (!unused[k]) continue;
-          if (key(segments[k][0]) === end) {
-            loop.push(segments[k][1]);
-            unused[k] = false;
-            found = k;
-            break;
-          }
-          if (key(segments[k][1]) === end) {
-            loop.push(segments[k][0]);
-            unused[k] = false;
-            found = k;
-            break;
-          }
-        }
-        if (found < 0) break;
-      }
-      if (loop.length > 3) loops.push(smoothLoop(loop));
-    }
-    return loops;
-  }
-
-  function hybridPath(glyphA, glyphB, mix, mass) {
-    var pathA = glyphA.path;
-    var pathB = glyphB.path;
-    if (!pathA || !pathA.commands || !pathA.commands.length) return pathB;
-    if (!pathB || !pathB.commands || !pathB.commands.length) return pathA;
-    var shift = 0;
-    if (mass) {
-      var centerA = pathCenter(pathA);
-      var centerB = pathCenter(pathB);
-      if (centerA && centerB) shift = centerA.x - centerB.x;
-    }
-    function span(path, extra) {
-      var minX = Infinity;
-      var minY = Infinity;
-      var maxX = -Infinity;
-      var maxY = -Infinity;
-      (path.commands || []).forEach(function (command) {
-        [command.x, command.x1, command.x2].forEach(function (value, index) {
-          if (value == null) return;
-          var y = index === 0 ? command.y : index === 1 ? command.y1 : command.y2;
-          var x = value + extra;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        });
-      });
-      return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
-    }
-    var boxA = span(pathA, 0);
-    var boxB = span(pathB, shift);
-    var minX = Math.min(boxA.minX, boxB.minX);
-    var minY = Math.min(boxA.minY, boxB.minY);
-    var maxX = Math.max(boxA.maxX, boxB.maxX);
-    var maxY = Math.max(boxA.maxY, boxB.maxY);
-    var pad = Math.max(8, (maxX - minX + maxY - minY) * 0.04);
-    minX -= pad;
-    minY -= pad;
-    maxX += pad;
-    maxY += pad;
-    var size = 180;
-    var scale = (size - 3) / Math.max(maxX - minX, maxY - minY, 1);
-    var maskA = fillMask(pathA, 0, minX, minY, scale, size);
-    var maskB = fillMask(pathB, shift, minX, minY, scale, size);
-    var fieldA = signedField(maskA, size);
-    var fieldB = signedField(maskB, size);
-    var field = new Float32Array(size * size);
-    var t = Math.max(0, Math.min(1, mix == null ? 0.5 : mix));
-    var i;
-    for (i = 0; i < field.length; i += 1) field[i] = fieldA[i] * (1 - t) + fieldB[i] * t;
-    var loops = marchField(field, size);
-    if (!loops.length) return pathA;
+  function pathFromContours(contours) {
     var path = new opentype.Path();
-    loops.forEach(function (loop) {
-      loop.forEach(function (point, index) {
-        var fx = (point[0] - 1) / scale + minX;
-        var fy = (size - 1 - point[1]) / scale + minY;
-        if (index === 0) path.moveTo(fx, fy);
-        else path.lineTo(fx, fy);
-      });
+    contours.forEach(function (ring) {
+      if (!ring || ring.length < 3) return;
+      path.moveTo(ring[0][0], ring[0][1]);
+      var i;
+      for (i = 1; i < ring.length; i += 1) path.lineTo(ring[i][0], ring[i][1]);
       path.close();
     });
     return path;
+  }
+
+  function boundsOf(contours) {
+    var minX = Infinity;
+    var minY = Infinity;
+    var maxX = -Infinity;
+    var maxY = -Infinity;
+    contours.forEach(function (ring) {
+      ring.forEach(function (pt) {
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[1] > maxY) maxY = pt[1];
+      });
+    });
+    return { minX: minX, minY: minY, maxX: maxX, maxY: maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  }
+
+  function ringArea(ring) {
+    var sum = 0;
+    var i;
+    for (i = 0; i < ring.length; i += 1) {
+      var next = ring[(i + 1) % ring.length];
+      sum += ring[i][0] * next[1] - next[0] * ring[i][1];
+    }
+    return sum / 2;
+  }
+
+  function radiusAt(ring, cx, cy, dx, dy) {
+    var best = 0;
+    var j;
+    for (j = 0; j < ring.length; j += 1) {
+      var next = ring[(j + 1) % ring.length];
+      var ax = ring[j][0] - cx;
+      var ay = ring[j][1] - cy;
+      var ex = next[0] - ring[j][0];
+      var ey = next[1] - ring[j][1];
+      var denom = dy * ex - dx * ey;
+      if (Math.abs(denom) < 1e-6) continue;
+      var s = (dx * ay - dy * ax) / denom;
+      if (s < -0.0001 || s > 1.0001) continue;
+      var r = Math.abs(dx) > Math.abs(dy) ? (ax + s * ex) / dx : (ay + s * ey) / dy;
+      if (r > best) best = r;
+    }
+    return best;
+  }
+
+  function lerpRing(ringA, ringB, t, steps) {
+    var boxA = boundsOf([ringA]);
+    var boxB = boundsOf([ringB]);
+    var pts = [];
+    var i;
+    for (i = 0; i < steps; i += 1) {
+      var angle = i / steps * Math.PI * 2;
+      var dx = Math.cos(angle);
+      var dy = Math.sin(angle);
+      var ra = radiusAt(ringA, boxA.cx, boxA.cy, dx, dy);
+      var rb = radiusAt(ringB, boxB.cx, boxB.cy, dx, dy);
+      var cx = boxA.cx * (1 - t) + boxB.cx * t;
+      var cy = boxA.cy * (1 - t) + boxB.cy * t;
+      var radius = ra * (1 - t) + rb * t;
+      if (radius > 0.5) pts.push([cx + dx * radius, cy + dy * radius]);
+    }
+    return pts.length > 3 ? pts : null;
+  }
+
+  function bySize(contours) {
+    return contours.slice().sort(function (a, b) { return Math.abs(ringArea(b)) - Math.abs(ringArea(a)); });
+  }
+
+  function hybridPath(glyphA, glyphB, mix, mass) {
+    var contoursA = bySize(contoursOf(glyphA.path, 1.2));
+    var contoursB = bySize(contoursOf(glyphB.path, 1.2));
+    if (!contoursA.length) return glyphB.path;
+    if (!contoursB.length) return glyphA.path;
+    var shift = 0;
+    if (mass) {
+      var centerA = pathCenter(glyphA.path);
+      var centerB = pathCenter(glyphB.path);
+      if (centerA && centerB) shift = centerA.x - centerB.x;
+    }
+    contoursB = bySize(shiftContours(contoursB, shift));
+    var t = Math.max(0, Math.min(1, mix == null ? 0.5 : mix));
+    if (t <= 0.03) return glyphA.path;
+    if (t >= 0.97) return pathFromContours(contoursB);
+    var count = Math.min(contoursA.length, contoursB.length);
+    var rings = [];
+    var i;
+    for (i = 0; i < count; i += 1) {
+      var ring = lerpRing(contoursA[i], contoursB[i], t, i === 0 ? 220 : 120);
+      if (ring) rings.push(ring);
+    }
+    return rings.length ? pathFromContours(rings) : glyphA.path;
   }
 
   function remixChar(fontA, fontB, ch, spec) {
@@ -467,11 +441,14 @@
     if (!glyphB) return { path: glyphA.path, advance: glyphA.advanceWidth || advance };
     if (ch === " ") return { path: new opentype.Path(), advance: advance };
     if (spec.hybrid) {
-      try {
-        return { path: hybridPath(glyphA, glyphB, spec.mix, spec.mass), advance: advance };
-      } catch (error) {
-        return { path: glyphA.path, advance: glyphA.advanceWidth || advance };
-      }
+      var blend = Math.max(0, Math.min(1, spec.mix == null ? 0.5 : spec.mix));
+      var axis = gridById(spec.grid).kind === "v" ? "v" : "h";
+      spec = {
+        grid: spec.grid,
+        h: axis === "h" ? [900 - blend * 820] : (spec.h || []),
+        v: axis === "v" ? [0.92 - blend * 0.84] : (spec.v || []),
+        mass: spec.mass
+      };
     }
 
     paper.project.clear();
@@ -487,38 +464,55 @@
       paper.project.clear();
       return { path: glyphA.path, advance: glyphA.advanceWidth || advance };
     }
-    var parts = [];
-    var wide = new paper.Rectangle(-advance, -800, advance * 3, 2400);
-    try {
-    if (cuts.kind === "h") {
-      bands(cuts.lines, -800, 1600).forEach(function (span, index) {
-        var source = index % 2 === 0 ? compoundA : compoundB;
-        parts.push(clip(source, new paper.Rectangle(wide.x, span[0], wide.width, span[1] - span[0])));
-      });
-    } else if (cuts.kind === "v") {
-      bands(cuts.lines.map(function (line) { return line * advance; }), -advance * 0.2, advance * 1.2).forEach(function (span, index) {
-        var source = index % 2 === 0 ? compoundA : compoundB;
-        parts.push(clip(source, new paper.Rectangle(span[0], wide.y, span[1] - span[0], wide.height)));
-      });
-    } else {
-      var rows = bands(cuts.h, -800, 1600);
-      var cols = bands(cuts.v.map(function (line) { return line * advance; }), -advance * 0.2, advance * 1.2);
-      rows.forEach(function (row, rowIndex) {
-        cols.forEach(function (col, colIndex) {
-          var source = (rowIndex + colIndex) % 2 === 0 ? compoundA : compoundB;
-          parts.push(clip(source, new paper.Rectangle(col[0], row[0], col[1] - col[0], row[1] - row[0])));
-        });
-      });
+    var shift = 0;
+    if (spec.mass) {
+      var centerA = pathCenter(glyphA.path);
+      var centerB = pathCenter(glyphB.path);
+      if (centerA && centerB) shift = centerA.x - centerB.x;
     }
-    var united = uniteAll(parts.filter(Boolean));
+    var contoursA = contoursOf(glyphA.path, 1.1);
+    var contoursB = shiftContours(contoursOf(glyphB.path, 1.1), shift);
+    var pieces = [];
+    var overlap = 1.5;
+    function take(contours, rect) {
+      clipContours(contours, rect).forEach(function (ring) { pieces.push(ring); });
+    }
+    try {
+      if (cuts.kind === "h") {
+        bands(cuts.lines, -800, 1600).forEach(function (span, index) {
+          take(index % 2 === 0 ? contoursA : contoursB, {
+            x0: -advance, x1: advance * 2,
+            y0: span[0] - (index ? overlap : 0),
+            y1: span[1] + overlap
+          });
+        });
+      } else if (cuts.kind === "v") {
+        bands(cuts.lines.map(function (line) { return line * advance; }), -advance * 0.2, advance * 1.2).forEach(function (span, index) {
+          take(index % 2 === 0 ? contoursA : contoursB, {
+            x0: span[0] - (index ? overlap : 0),
+            x1: span[1] + overlap,
+            y0: -800, y1: 1600
+          });
+        });
+      } else {
+        var rows = bands(cuts.h, -800, 1600);
+        var cols = bands(cuts.v.map(function (line) { return line * advance; }), -advance * 0.2, advance * 1.2);
+        rows.forEach(function (row, rowIndex) {
+          cols.forEach(function (col, colIndex) {
+            take((rowIndex + colIndex) % 2 === 0 ? contoursA : contoursB, {
+              x0: col[0] - overlap, x1: col[1] + overlap,
+              y0: row[0] - overlap, y1: row[1] + overlap
+            });
+          });
+        });
+      }
     } catch (error) {
       paper.project.clear();
       return { path: glyphA.path, advance: glyphA.advanceWidth || advance };
     }
-    var path = united ? toOpentype(united) : glyphA.path;
-    if (!path.commands.length) path = glyphA.path;
     paper.project.clear();
-    return { path: path, advance: advance };
+    var built = pathFromContours(pieces);
+    return { path: built.commands.length ? built : glyphA.path, advance: advance };
   }
 
   function buildFont(fontA, fontB, spec, chars, family) {

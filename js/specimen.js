@@ -564,6 +564,12 @@
       if (line.id !== drag) return;
       if (line.axis === "h") line.value = clamp((box.baseline - (event.clientY - bounds.top)) / box.scale, -120, 900);
       else line.value = clamp((event.clientX - bounds.left - box.left) / box.advance, 0.04, 0.96);
+      if (state.hybrid) {
+        state.mix = line.axis === "v"
+          ? clamp((0.92 - line.value) / 0.84, 0, 1)
+          : clamp((900 - line.value) / 820, 0, 1);
+        document.getElementById("mix").value = String(Math.round(state.mix * 100));
+      }
     });
     writeBack();
     draw();
@@ -777,14 +783,25 @@
     writeBack();
     draw();
   });
+  function applyHybridCut() {
+    var vertical = FontRemix.grids[state.grid].kind === "v";
+    state.lines = vertical
+      ? [{ id: "v0", axis: "v", value: 0.92 - state.mix * 0.84 }]
+      : [{ id: "h0", axis: "h", value: 900 - state.mix * 820 }];
+    state.letterLines = {};
+  }
+
   document.getElementById("hybrid-btn").addEventListener("click", function () {
     state.hybrid = !state.hybrid;
     document.getElementById("hybrid-btn").setAttribute("aria-pressed", state.hybrid ? "true" : "false");
+    if (state.hybrid) applyHybridCut();
+    else state.lines = defaultLines(state.grid);
     writeBack();
     draw();
   });
   document.getElementById("mix").addEventListener("input", function (event) {
     state.mix = Number(event.target.value) / 100;
+    if (state.hybrid) applyHybridCut();
     writeBack();
     draw();
   });
