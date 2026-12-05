@@ -473,7 +473,6 @@
     var contoursA = contoursOf(glyphA.path, 1.1);
     var contoursB = shiftContours(contoursOf(glyphB.path, 1.1), shift);
     var pieces = [];
-    var overlap = 1.5;
     function take(contours, rect) {
       clipContours(contours, rect).forEach(function (ring) { pieces.push(ring); });
     }
@@ -482,15 +481,15 @@
         bands(cuts.lines, -800, 1600).forEach(function (span, index) {
           take(index % 2 === 0 ? contoursA : contoursB, {
             x0: -advance, x1: advance * 2,
-            y0: span[0] - (index ? overlap : 0),
-            y1: span[1] + overlap
+            y0: span[0],
+            y1: span[1]
           });
         });
       } else if (cuts.kind === "v") {
         bands(cuts.lines.map(function (line) { return line * advance; }), -advance * 0.2, advance * 1.2).forEach(function (span, index) {
           take(index % 2 === 0 ? contoursA : contoursB, {
-            x0: span[0] - (index ? overlap : 0),
-            x1: span[1] + overlap,
+            x0: span[0],
+            x1: span[1],
             y0: -800, y1: 1600
           });
         });
@@ -500,8 +499,8 @@
         rows.forEach(function (row, rowIndex) {
           cols.forEach(function (col, colIndex) {
             take((rowIndex + colIndex) % 2 === 0 ? contoursA : contoursB, {
-              x0: col[0] - overlap, x1: col[1] + overlap,
-              y0: row[0] - overlap, y1: row[1] + overlap
+              x0: col[0], x1: col[1],
+              y0: row[0], y1: row[1]
             });
           });
         });

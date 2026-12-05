@@ -34,6 +34,8 @@
   var catalog = null;
   var installed = [];
   var watcher = null;
+  var choices = [];
+  var stickMenu = false;
 
   function fonts() {
     return (window.KVS && window.KVS.fonts) || [];
@@ -198,7 +200,9 @@
 
   function paintMenu() {
     menu.innerHTML = "";
+    choices = [];
     var query = state.query.trim().toLowerCase();
+    var active = fontById(state[state.slot]);
     if (state.library === "local") {
       fonts().filter(function (font) {
         return font.source === "local" && (!query || font.name.toLowerCase().indexOf(query) !== -1);
@@ -208,24 +212,35 @@
       installed.forEach(function (face) {
         var label = face.fullName || face.family;
         if (query && label.toLowerCase().indexOf(query) === -1 && face.family.toLowerCase().indexOf(query) === -1) return;
-        addRow(label, false, '"' + face.family + '"', function () { loadInstalled(face); });
+        var chosen = active && active.systemId === face.postscriptName;
+        addRow(label, chosen, '"' + face.family + '"', function () { loadInstalled(face); });
       });
-      if (!menu.children.length) addRow(query ? "No match" : "No local fonts", false, "", function () {});
+      if (!menu.children.length) addRow(query ? "No match" : "No local fonts", false, "", null);
+      settleMenu();
       return;
     }
     if (!catalog) {
-      addRow("Loading Google Fonts", false, "", function () {});
+      addRow("Loading Google Fonts", false, "", null);
       return;
     }
     catalog.forEach(function (item) {
       if (query && item.family.toLowerCase().indexOf(query) === -1) return;
       var family = "kvs-" + item.id;
-      var button = addRow(item.family, false, "", function () { loadGoogle(item); });
+      var chosen = active && active.googleId === item.id;
+      var button = addRow(item.family, chosen, "", function () { loadGoogle(item); });
       button.dataset.font = "https://cdn.jsdelivr.net/fontsource/fonts/" + item.id + "@latest/" + item.subset + "-" + item.weight + "-normal.ttf";
       button.dataset.family = family;
       if (watcher) watcher.observe(button);
     });
-    if (!menu.children.length) addRow(query ? "No match" : "Type to search", false, "", function () {});
+    if (!menu.children.length) addRow(query ? "No match" : "Type to search", false, "", null);
+    settleMenu();
+  }
+
+  function settleMenu() {
+    if (!stickMenu) return;
+    stickMenu = false;
+    var selected = menu.querySelector("[aria-selected='true']");
+    if (selected) selected.scrollIntoView({ block: "nearest" });
   }
 
   function addRow(label, selected, family, onClick) {
@@ -242,7 +257,11 @@
     meta.textContent = label;
     button.appendChild(preview);
     button.appendChild(meta);
-    button.addEventListener("click", onClick);
+    if (onClick) {
+      choices.push(onClick);
+      button.dataset.choice = String(choices.length - 1);
+      button.addEventListener("click", onClick);
+    }
     menu.appendChild(button);
     return button;
   }
@@ -710,11 +729,41 @@
     state.query = event.target.value;
     paintMenu();
   });
-  document.getElementById("slot-a").addEventListener("click", function () {
-    state.slot = "a";
-    document.getElementById("slot-a").setAttribute("aria-pressed", "true");
-    document.getElementById("slot-b").setAttribute("aria-pressed", "false");
+  function setSlot(slot) {
+    state.slot = slot;
+    document.getElementById("slot-a").setAttribute("aria-pressed", slot === "a" ? "true" : "false");
+    document.getElementById("slot-b").setAttribute("aria-pressed", slot === "b" ? "true" : "false");
     paintMenu();
+  }
+
+  function stepFont(delta) {
+    if (!choices.length) return;
+    var selected = menu.querySelector("[aria-selected='true']");
+    var index = selected ? Number(selected.dataset.choice) : -1;
+    if (index < 0 || isNaN(index)) index = delta > 0 ? 0 : choices.length - 1;
+    else index = (index + delta + choices.length) % choices.length;
+    stickMenu = true;
+    choices[index]();
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (document.body.dataset.view !== "specimen") return;
+    var key = event.key;
+    if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "ArrowLeft" && key !== "ArrowRight") return;
+    var target = event.target;
+    var type = target.type || "";
+    if (target === composer || type === "range" || type === "number" || target.tagName === "SELECT" || target.tagName === "TEXTAREA") return;
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      event.preventDefault();
+      setSlot(key === "ArrowLeft" ? "a" : "b");
+      return;
+    }
+    event.preventDefault();
+    stepFont(key === "ArrowDown" ? 1 : -1);
+  });
+
+  document.getElementById("slot-a").addEventListener("click", function () {
+    setSlot("a");
   });
   document.getElementById("slot-b").addEventListener("click", function () {
     state.slot = "b";
