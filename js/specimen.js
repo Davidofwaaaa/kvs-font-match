@@ -38,7 +38,10 @@
   var installed = [];
   var watcher = null;
   var choices = [];
+  var menuItems = [];
   var stickMenu = false;
+  var resetMenuScroll = false;
+  var ROW = 44;
   var presets = [];
   var previewJob = 0;
   var glyphTimer = null;
@@ -225,72 +228,133 @@
   }
 
   function paintMenu() {
-    menu.innerHTML = "";
+    var keep = resetMenuScroll ? 0 : menu.scrollTop;
+    resetMenuScroll = false;
     choices = [];
+    menuItems = [];
     var query = state.query.trim().toLowerCase();
     var active = fontById(state[state.slot]);
     if (state.library === "local") {
+      var seen = {};
       fonts().filter(function (font) {
         return font.source !== "google" && (!query || font.name.toLowerCase().indexOf(query) !== -1);
       }).forEach(function (font) {
-        addRow(font.name, font.id === state[state.slot], font.previewFamily, function () { assign(font); });
+        if (font.systemId) seen[font.systemId] = true;
+        queueRow(font.name, font.id === state[state.slot], font.previewFamily, function () { assign(font); });
       });
       installed.forEach(function (face) {
+        if (face.postscriptName && seen[face.postscriptName]) return;
         var label = face.fullName || face.family;
         if (query && label.toLowerCase().indexOf(query) === -1 && face.family.toLowerCase().indexOf(query) === -1) return;
         var chosen = active && active.systemId === face.postscriptName;
-        addRow(label, chosen, '"' + face.family + '"', function () { loadInstalled(face); });
+        queueRow(label, chosen, '"' + face.family + '"', function () { loadInstalled(face); });
       });
-      if (!menu.children.length) addRow(query ? "No match" : "No local fonts", false, "", null);
-      settleMenu();
-      return;
+      if (!menuItems.length) queueRow(query ? "No match" : "No local fonts", false, "", null);
+    } else if (!catalog) {
+      queueRow("Loading Google Fonts", false, "", null);
+    } else {
+      catalog.forEach(function (item) {
+        if (query && item.family.toLowerCase().indexOf(query) === -1) return;
+        var family = "kvs-" + item.id;
+        var chosen = active && active.googleId === item.id;
+        queueRow(item.family, chosen, "", function () { loadGoogle(item); }, {
+          fontUrl: "https://cdn.jsdelivr.net/fontsource/fonts/" + item.id + "@latest/" + item.subset + "-" + item.weight + "-normal.ttf",
+          previewFamily: family
+        });
+      });
+      if (!menuItems.length) queueRow(query ? "No match" : "Type to search", false, "", null);
     }
-    if (!catalog) {
-      addRow("Loading Google Fonts", false, "", null);
-      return;
+    if (stickMenu) {
+      var selected = -1;
+      menuItems.forEach(function (item, index) { if (item.selected) selected = index; });
+      if (selected >= 0) keep = Math.max(0, selected * ROW - ((menu.clientHeight || 240) - ROW) / 2);
+      stickMenu = false;
     }
-    catalog.forEach(function (item) {
-      if (query && item.family.toLowerCase().indexOf(query) === -1) return;
-      var family = "kvs-" + item.id;
-      var chosen = active && active.googleId === item.id;
-      var button = addRow(item.family, chosen, "", function () { loadGoogle(item); });
-      button.dataset.font = "https://cdn.jsdelivr.net/fontsource/fonts/" + item.id + "@latest/" + item.subset + "-" + item.weight + "-normal.ttf";
-      button.dataset.family = family;
-      if (watcher) watcher.observe(button);
-    });
-    if (!menu.children.length) addRow(query ? "No match" : "Type to search", false, "", null);
-    settleMenu();
+    mountMenu(keep);
   }
 
-  function settleMenu() {
-    if (!stickMenu) return;
-    stickMenu = false;
-    var selected = menu.querySelector("[aria-selected='true']");
-    if (selected) selected.scrollIntoView({ block: "nearest" });
+  function queueRow(label, selected, family, onClick, extra) {
+    var item = {
+      label: label,
+      selected: !!selected,
+      family: family || "",
+      onClick: onClick,
+      fontUrl: extra && extra.fontUrl || "",
+      previewFamily: extra && extra.previewFamily || ""
+    };
+    menuItems.push(item);
+    if (onClick) choices.push(onClick);
+    return item;
   }
 
-  function addRow(label, selected, family, onClick) {
+  function mountMenu(scrollTop) {
+    menu.innerHTML = "";
+    var spacer = document.createElement("div");
+    spacer.className = "menu-spacer";
+    spacer.style.position = "relative";
+    spacer.style.height = (menuItems.length * ROW) + "px";
+    var windowEl = document.createElement("div");
+    windowEl.className = "menu-window";
+    windowEl.style.position = "absolute";
+    windowEl.style.left = "0";
+    windowEl.style.right = "0";
+    windowEl.style.top = "0";
+    spacer.appendChild(windowEl);
+    menu.appendChild(spacer);
+    menu.scrollTop = scrollTop || 0;
+    renderWindow();
+  }
+
+  function renderWindow() {
+    var windowEl = menu.querySelector(".menu-window");
+    if (!windowEl) return;
+    var view = menu.clientHeight || 320;
+    var start = Math.max(0, Math.floor(menu.scrollTop / ROW) - 6);
+    var end = Math.min(menuItems.length, Math.ceil((menu.scrollTop + view) / ROW) + 8);
+    if (windowEl.dataset.start === String(start) && windowEl.dataset.end === String(end)) return;
+    if (watcher) {
+      windowEl.querySelectorAll("button").forEach(function (button) { watcher.unobserve(button); });
+    }
+    windowEl.dataset.start = String(start);
+    windowEl.dataset.end = String(end);
+    windowEl.style.transform = "translateY(" + (start * ROW) + "px)";
+    windowEl.innerHTML = "";
+    var index;
+    for (index = start; index < end; index += 1) windowEl.appendChild(rowButton(menuItems[index], index));
+  }
+
+  function rowButton(item, index) {
     var button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "option");
-    button.setAttribute("aria-selected", selected ? "true" : "false");
+    button.setAttribute("aria-selected", item.selected ? "true" : "false");
+    button.dataset.choice = String(index);
     var preview = document.createElement("span");
     preview.className = "preview";
     preview.textContent = previewWord();
-    if (family) preview.style.fontFamily = family + ", sans-serif";
+    if (item.family) preview.style.fontFamily = item.family + ", sans-serif";
     var meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = label;
+    meta.textContent = item.label;
     button.appendChild(preview);
     button.appendChild(meta);
-    if (onClick) {
-      choices.push(onClick);
-      button.dataset.choice = String(choices.length - 1);
-      button.addEventListener("click", onClick);
+    if (item.onClick) button.addEventListener("click", item.onClick);
+    if (item.fontUrl) {
+      button.dataset.font = item.fontUrl;
+      button.dataset.family = item.previewFamily;
+      if (watcher) watcher.observe(button);
     }
-    menu.appendChild(button);
     return button;
   }
+
+  var menuFrame = 0;
+  menu.addEventListener("scroll", function () {
+    if (menuFrame) return;
+    menuFrame = requestAnimationFrame(function () {
+      menuFrame = 0;
+      renderWindow();
+    });
+  });
 
   function assign(entry) {
     state[state.slot] = entry.id;
@@ -750,12 +814,14 @@
     state.library = "local";
     document.getElementById("lib-local").setAttribute("aria-pressed", "true");
     document.getElementById("lib-google").setAttribute("aria-pressed", "false");
+    resetMenuScroll = true;
     paintMenu();
   });
   document.getElementById("lib-google").addEventListener("click", function () {
     state.library = "google";
     document.getElementById("lib-local").setAttribute("aria-pressed", "false");
     document.getElementById("lib-google").setAttribute("aria-pressed", "true");
+    resetMenuScroll = true;
     if (!catalog) {
       fetch("fonts/google-fonts.json").then(function (response) { return response.json(); }).then(function (data) {
         catalog = data;
@@ -766,6 +832,7 @@
   });
   document.getElementById("font-find").addEventListener("input", function (event) {
     state.query = event.target.value;
+    resetMenuScroll = true;
     paintMenu();
   });
   function setSlot(slot) {
@@ -776,13 +843,18 @@
   }
 
   function stepFont(delta) {
-    if (!choices.length) return;
-    var selected = menu.querySelector("[aria-selected='true']");
-    var index = selected ? Number(selected.dataset.choice) : -1;
-    if (index < 0 || isNaN(index)) index = delta > 0 ? 0 : choices.length - 1;
-    else index = (index + delta + choices.length) % choices.length;
+    var actionable = [];
+    menuItems.forEach(function (item, index) {
+      if (item.onClick) actionable.push(index);
+    });
+    if (!actionable.length) return;
+    var current = -1;
+    menuItems.forEach(function (item, index) { if (item.selected) current = index; });
+    var pos = actionable.indexOf(current);
+    if (pos < 0) pos = delta > 0 ? 0 : actionable.length - 1;
+    else pos = (pos + delta + actionable.length) % actionable.length;
     stickMenu = true;
-    choices[index]();
+    menuItems[actionable[pos]].onClick();
   }
 
   document.addEventListener("keydown", function (event) {

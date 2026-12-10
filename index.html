@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>KVS tools [Font match]</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff' stroke='%23000'/%3E%3Crect x='1' y='1' width='7' height='14' fill='%23000'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/styles.css?v=6" />
+  <link rel="stylesheet" href="css/styles.css?v=7" />
 </head>
 <body data-view="specimen">
   <header class="mast">
@@ -38,10 +38,11 @@
         <button type="button" id="swap">Swap</button>
       </div>
       <p class="note" id="pair-note"></p>
-      <div id="font-menu" role="listbox" aria-label="Fonts"></div>
       <button type="button" id="local-fonts">Installed fonts</button>
       <button type="button" id="open-folder">Open folder</button>
       <input id="folder" type="file" accept=".ttf,.otf,.woff,.woff2" webkitdirectory multiple hidden />
+      <div id="font-menu" role="listbox" aria-label="Fonts"></div>
+      <div class="tool-rest">
 
       <h2 class="section">Saved</h2>
       <button type="button" id="save-preset">Save combination</button>
@@ -113,6 +114,7 @@
       <button type="button" id="save-svg">SVG</button>
       <button type="button" id="save-font">Download</button>
       <p class="note" id="specimen-status"></p>
+      </div>
     </section>
 
     <section class="panel" id="sheet-tools" aria-label="Fonts">
@@ -249,7 +251,7 @@
   <script src="js/store.js?v=1"></script>
   <script src="js/remix.js?v=9"></script>
   <script src="js/app.js?v=9"></script>
-  <script src="js/specimen.js?v=10"></script>
+  <script src="js/specimen.js?v=11"></script>
   <script src="js/slice.js?v=2"></script>
 </body>
 </html>

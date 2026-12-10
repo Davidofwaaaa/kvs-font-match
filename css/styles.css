@@ -95,6 +95,20 @@ body[data-view="glyphs"] #specimen-view { display: none; }
   border-right: 1px solid var(--ink);
 }
 
+#specimen-tools {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+#specimen-tools .tool-rest {
+  flex: 0 1 auto;
+  max-height: 34%;
+  overflow: auto;
+  min-height: 0;
+}
+
 #sheet-side { border-right: 0; border-left: 1px solid var(--ink); }
 
 h2 { margin: 0 0 8px; }
@@ -125,6 +139,21 @@ input[type="search"], input[type="text"], input[type="number"], select {
   overscroll-behavior: contain;
   border-top: 1px solid var(--ink);
   margin-bottom: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink) transparent;
+}
+
+#font-menu {
+  flex: 1 1 0;
+  min-height: 220px;
+  max-height: none;
+  margin-bottom: 0;
+}
+
+#font-menu .menu-window button {
+  height: 44px;
+  padding: 4px 8px;
+  overflow: hidden;
 }
 
 #preset-list { max-height: 28vh; }
@@ -265,6 +294,9 @@ input[type="search"], input[type="text"], input[type="number"], select {
 
 @media (max-width: 900px) {
   .columns, body[data-view="specimen"] .columns, body[data-view="glyphs"] .columns { grid-template-columns: 1fr; height: auto; }
+  #specimen-tools { overflow: visible; height: auto; }
+  #font-menu { max-height: 52vh; flex: none; }
+  #specimen-tools .tool-rest { max-height: none; overflow: visible; }
   .field { height: 70vh; border-top: 1px solid var(--ink); }
   #sheet-side { border-left: 0; border-top: 1px solid var(--ink); }
 }
