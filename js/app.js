@@ -34,16 +34,39 @@
     return file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
   }
 
-  function loadBuffer(buffer, file) {
+  function loadBuffer(buffer, file, source) {
+    var bundled = source === "bundled";
     var parsed = opentype.parse(buffer);
     return {
-      id: file + "-" + fonts.length + "-" + Math.random().toString(16).slice(2),
+      id: (bundled ? "bundled-" : "file-") + file,
       file: file,
       name: nameOf(file),
+      source: bundled ? "bundled" : "local",
       parsed: parsed,
       buffer: buffer,
-      on: fonts.length < 4
+      on: bundled && fonts.length < 4
     };
+  }
+
+  function adoptStored(record) {
+    if (!record || !record.buffer) return;
+    if (fonts.some(function (font) { return font.id === record.id; })) return;
+    try {
+      var parsed = opentype.parse(record.buffer);
+      fonts.push({
+        id: record.id,
+        file: record.file || record.name,
+        name: record.name,
+        source: record.source || "local",
+        googleId: record.googleId || "",
+        systemId: record.systemId || "",
+        subset: record.subset || "",
+        weight: record.weight || 0,
+        parsed: parsed,
+        buffer: record.buffer,
+        on: false
+      });
+    } catch (error) {}
   }
 
   function boot() {
@@ -54,9 +77,13 @@
         if (!response.ok) throw new Error(file);
         return response.arrayBuffer();
       }).then(function (buffer) {
-        try { fonts.push(loadBuffer(buffer, file)); } catch (error) {}
+        try { fonts.push(loadBuffer(buffer, file, "bundled")); } catch (error) {}
       }).catch(function () {});
     })).then(function () {
+      var stored = window.KVSStore ? KVSStore.fonts() : Promise.resolve([]);
+      return stored.catch(function () { return []; });
+    }).then(function (records) {
+      (records || []).forEach(adoptStored);
       paintFonts();
       paintCellSelects();
       publishFonts();
@@ -225,7 +252,7 @@
   }
 
   function specKey(item) {
-    return item.a + "|" + item.b + "|" + item.grid + "|" + item.h.join(",") + "|" + item.v.join(",") + "|" + (item.mass ? "m" : "") + "|" + (item.hybrid ? "h" + item.mix : "");
+    return item.a + "|" + item.b + "|" + item.grid + "|" + item.h.join(",") + "|" + item.v.join(",") + "|" + (item.mass ? "m" : "") + "|" + (item.hybrid ? "h" + item.mix : "") + "|" + (item.scaleA || 1) + "|" + (item.scaleB || 1);
   }
 
   function mixedChar(item, ch) {
@@ -652,19 +679,21 @@
   }
 
   function showView(name) {
-    var view = name === "sheet" || name === "slice" ? name : "specimen";
+    var view = name === "sheet" || name === "slice" || name === "glyphs" ? name : "specimen";
     document.body.dataset.view = view;
     ["", "-2", "-3"].forEach(function (suffix) {
       var specimen = document.getElementById("view-specimen" + suffix);
       var sheet = document.getElementById("view-sheet" + suffix);
       var slice = document.getElementById("view-slice" + suffix);
+      var glyphs = document.getElementById("view-glyphs" + suffix);
       if (specimen) specimen.setAttribute("aria-pressed", view === "specimen" ? "true" : "false");
       if (sheet) sheet.setAttribute("aria-pressed", view === "sheet" ? "true" : "false");
       if (slice) slice.setAttribute("aria-pressed", view === "slice" ? "true" : "false");
+      if (glyphs) glyphs.setAttribute("aria-pressed", view === "glyphs" ? "true" : "false");
     });
     document.querySelector(".name").textContent = view === "slice" ? "KVS tools [Slice]" : "KVS tools [Font match]";
-    document.getElementById("mast-note").textContent = view === "sheet" ? "SHEET  " + variations.length : view === "slice" ? "SLICE" : "SPECIMEN";
-    if (view === "specimen" && window.KVS && window.KVS.redrawSpecimen) window.KVS.redrawSpecimen();
+    document.getElementById("mast-note").textContent = view === "sheet" ? "SHEET  " + variations.length : view === "slice" ? "SLICE" : view === "glyphs" ? "GLYPHS" : "SPECIMEN";
+    if ((view === "specimen" || view === "glyphs") && window.KVS && window.KVS.redrawSpecimen) window.KVS.redrawSpecimen();
     if (view === "sheet") draw();
     if (view === "slice" && window.KVS && window.KVS.redrawSlice) window.KVS.redrawSlice();
   }
@@ -702,6 +731,9 @@
   document.getElementById("view-slice-3").addEventListener("click", function () { showView("slice"); });
   document.getElementById("view-specimen-3").addEventListener("click", function () { showView("specimen"); });
   document.getElementById("view-sheet-3").addEventListener("click", function () { showView("sheet"); });
+  document.getElementById("view-glyphs").addEventListener("click", function () { showView("glyphs"); });
+  document.getElementById("view-glyphs-2").addEventListener("click", function () { showView("glyphs"); });
+  document.getElementById("view-glyphs-3").addEventListener("click", function () { showView("glyphs"); });
   document.getElementById("theme-light").addEventListener("click", function () { applyTheme("light", true); });
   document.getElementById("theme-dark").addEventListener("click", function () { applyTheme("dark", true); });
   document.getElementById("all").addEventListener("click", runAll);
@@ -718,9 +750,14 @@
     Promise.all(files.map(function (file) {
       return file.arrayBuffer().then(function (buffer) {
         try {
-          var entry = loadBuffer(buffer, file.name);
+          var entry = loadBuffer(buffer, file.name, "local");
+          if (fonts.some(function (font) { return font.id === entry.id; })) {
+            fonts.forEach(function (font) { if (font.id === entry.id) font.on = true; });
+            return;
+          }
           entry.on = true;
           fonts.push(entry);
+          if (window.KVSStore) KVSStore.putFont(entry).catch(function () {});
         } catch (error) {}
       }).catch(function () {});
     })).then(function () {

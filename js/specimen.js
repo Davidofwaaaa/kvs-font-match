@@ -23,6 +23,9 @@
     size: 280,
     track: 0,
     kern: 0,
+    scaleA: 1,
+    scaleB: 1,
+    presetId: "",
     mass: false,
     hybrid: false,
     mix: 0.5,
@@ -36,6 +39,10 @@
   var watcher = null;
   var choices = [];
   var stickMenu = false;
+  var presets = [];
+  var previewJob = 0;
+  var glyphTimer = null;
+  var glyphJob = 0;
 
   function fonts() {
     return (window.KVS && window.KVS.fonts) || [];
@@ -108,6 +115,8 @@
     state.link.mass = state.mass;
     state.link.hybrid = state.hybrid;
     state.link.mix = state.mix;
+    state.link.scaleA = state.scaleA || 1;
+    state.link.scaleB = state.scaleB || 1;
   }
 
   function loadVariation(item, text) {
@@ -125,8 +134,14 @@
     document.getElementById("view-guides").setAttribute("aria-pressed", "true");
     state.hybrid = !!item.hybrid;
     state.mix = item.mix == null ? 0.5 : item.mix;
+    state.scaleA = item.scaleA || 1;
+    state.scaleB = item.scaleB || 1;
+    state.presetId = "";
     document.getElementById("hybrid-btn").setAttribute("aria-pressed", state.hybrid ? "true" : "false");
     document.getElementById("mix").value = String(Math.round(state.mix * 100));
+    document.getElementById("scale-a").value = String(Math.round(state.scaleA * 100));
+    document.getElementById("scale-b").value = String(Math.round(state.scaleB * 100));
+    labelScale();
     document.querySelectorAll("#specimen-grids button").forEach(function (button) {
       button.setAttribute("aria-pressed", button.dataset.grid === item.grid ? "true" : "false");
     });
@@ -145,7 +160,9 @@
       v: lines.filter(function (line) { return line.axis === "v"; }).map(function (line) { return line.value; }),
       mass: state.mass,
       hybrid: state.hybrid,
-      mix: state.mix
+      mix: state.mix,
+      scaleA: state.scaleA || 1,
+      scaleB: state.scaleB || 1
     };
   }
 
@@ -161,7 +178,7 @@
 
   function ready() {
     tagBundled();
-    var list = fonts().filter(function (font) { return font.source === "local"; });
+    var list = fonts().filter(function (font) { return font.source !== "google"; });
     if (list.length >= 2 && !state.a) {
       var oswald = list.filter(function (font) { return /oswald/i.test(font.name); })[0];
       var barlow = list.filter(function (font) { return /barlow/i.test(font.name); })[0];
@@ -174,6 +191,15 @@
     fonts().forEach(registerFace);
     paintMenu();
     draw();
+    if (window.KVSStore) {
+      KVSStore.presets().then(function (rows) {
+        presets = (rows || []).slice().sort(function (a, b) {
+          return String(b.savedAt || "").localeCompare(String(a.savedAt || ""));
+        });
+        paintPresets();
+      }).catch(function () {});
+      restoreFolder();
+    }
   }
 
   function previewWord() {
@@ -205,7 +231,7 @@
     var active = fontById(state[state.slot]);
     if (state.library === "local") {
       fonts().filter(function (font) {
-        return font.source === "local" && (!query || font.name.toLowerCase().indexOf(query) !== -1);
+        return font.source !== "google" && (!query || font.name.toLowerCase().indexOf(query) !== -1);
       }).forEach(function (font) {
         addRow(font.name, font.id === state[state.slot], font.previewFamily, function () { assign(font); });
       });
@@ -293,12 +319,16 @@
         googleId: item.id,
         name: item.family,
         source: "google",
+        subset: item.subset,
+        weight: item.weight,
+        file: item.id + ".ttf",
         parsed: parsed,
         buffer: buffer,
         on: false
       };
       fonts().push(entry);
       registerFace(entry);
+      remember(entry);
       assign(entry);
       setStatus("");
     }).catch(function () {
@@ -320,12 +350,14 @@
         systemId: face.postscriptName,
         name: face.fullName || face.family,
         source: "local",
+        file: face.postscriptName + ".ttf",
         parsed: parsed,
         buffer: buffer,
         on: false,
         previewFamily: '"' + face.family + '"'
       };
       fonts().push(entry);
+      remember(entry);
       assign(entry);
       setStatus(installed.length + " installed fonts");
     }).catch(function () {
@@ -338,6 +370,11 @@
   }
 
   function draw() {
+    if (document.body.dataset.view === "glyphs") {
+      clearTimeout(glyphTimer);
+      glyphTimer = setTimeout(drawGlyphs, 40);
+      return;
+    }
     if (document.body.dataset.view !== "specimen") return;
     var left = fontById(state.a);
     var right = fontById(state.b);
@@ -649,14 +686,15 @@
 
   function readFolder(files) {
     var pending = Array.prototype.filter.call(files, function (file) {
-      return /\.(ttf|otf|woff2?)$/i.test(file.name);
+      return /\.(ttf|otf|woff2?)$/i.test(file.name) && !fonts().some(function (font) { return font.id === "file-" + file.name; });
     });
     Promise.all(pending.map(function (file) {
       return file.arrayBuffer().then(function (buffer) {
         try {
           var parsed = opentype.parse(buffer);
           var entry = {
-            id: "local-" + file.name + "-" + fonts().length,
+            id: "file-" + file.name,
+            file: file.name,
             name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " "),
             source: "local",
             parsed: parsed,
@@ -665,6 +703,7 @@
           };
           fonts().push(entry);
           registerFace(entry);
+          remember(entry);
         } catch (error) {}
       });
     })).then(function () {
@@ -747,7 +786,7 @@
   }
 
   document.addEventListener("keydown", function (event) {
-    if (document.body.dataset.view !== "specimen") return;
+    if (document.body.dataset.view !== "specimen" && document.body.dataset.view !== "glyphs") return;
     var key = event.key;
     if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "ArrowLeft" && key !== "ArrowRight") return;
     var target = event.target;
@@ -783,23 +822,8 @@
   document.getElementById("open-folder").addEventListener("click", function () {
     if (window.showDirectoryPicker) {
       window.showDirectoryPicker({ mode: "read" }).then(function (handle) {
-        var files = [];
-        function walk(dir) {
-          var iterator = dir.entries();
-          function next() {
-            return iterator.next().then(function (step) {
-              if (step.done) return;
-              var entry = step.value[1];
-              if (entry.kind === "file" && /\.(ttf|otf|woff2?)$/i.test(entry.name)) {
-                return entry.getFile().then(function (file) { files.push(file); return next(); });
-              }
-              if (entry.kind === "directory") return walk(entry).then(next);
-              return next();
-            });
-          }
-          return next();
-        }
-        return walk(handle).then(function () { readFolder(files); });
+        if (window.KVSStore) KVSStore.setMeta("folder", handle).catch(function () {});
+        return collectFiles(handle).then(readFolder);
       }).catch(function () {});
       return;
     }
@@ -891,6 +915,31 @@
     });
   }, { root: menu });
   document.getElementById("size").addEventListener("input", function (event) { state.size = Number(event.target.value); draw(); });
+  document.getElementById("scale-a").addEventListener("input", function (event) {
+    state.scaleA = Number(event.target.value) / 100;
+    labelScale();
+    writeBack();
+    draw();
+  });
+  document.getElementById("scale-b").addEventListener("input", function (event) {
+    state.scaleB = Number(event.target.value) / 100;
+    labelScale();
+    writeBack();
+    draw();
+  });
+  document.getElementById("save-preset").addEventListener("click", savePreset);
+  document.getElementById("export-presets").addEventListener("click", exportPresets);
+  document.getElementById("import-presets").addEventListener("click", function () {
+    document.getElementById("preset-file").click();
+  });
+  document.getElementById("preset-file").addEventListener("change", function (event) {
+    var file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    file.text().then(function (text) { return importBackup(JSON.parse(text)); }).catch(function () {
+      setStatus("That file is not a font match backup.");
+    });
+  });
   document.getElementById("track").addEventListener("input", function (event) { state.track = Number(event.target.value); draw(); });
   document.getElementById("kern").addEventListener("input", function (event) { state.kern = Number(event.target.value); draw(); });
   document.getElementById("clear-text").addEventListener("click", function () {
@@ -900,6 +949,439 @@
     refreshPreviews();
     draw();
   });
+  function labelScale() {
+    document.getElementById("scale-a-label").textContent = "Scale I " + Math.round((state.scaleA || 1) * 100);
+    document.getElementById("scale-b-label").textContent = "Scale II " + Math.round((state.scaleB || 1) * 100);
+  }
+
+  function remember(entry) {
+    if (!window.KVSStore || !entry || entry.source === "bundled" || !entry.buffer) return;
+    KVSStore.putFont(entry).catch(function () {});
+  }
+
+  function collectFiles(handle) {
+    var files = [];
+    function walk(dir) {
+      var iterator = dir.entries();
+      function next() {
+        return iterator.next().then(function (step) {
+          if (step.done) return files;
+          var entry = step.value[1];
+          if (entry.kind === "file" && /\.(ttf|otf|woff2?)$/i.test(entry.name)) {
+            if (fonts().some(function (font) { return font.id === "file-" + entry.name; })) return next();
+            return entry.getFile().then(function (file) {
+              files.push(file);
+              return next();
+            });
+          }
+          if (entry.kind === "directory") return walk(entry).then(next);
+          return next();
+        });
+      }
+      return next();
+    }
+    return walk(handle);
+  }
+
+  function restoreFolder() {
+    if (!window.KVSStore) return;
+    KVSStore.getMeta("folder").then(function (handle) {
+      if (!handle || !handle.entries) return;
+      var query = handle.queryPermission ? handle.queryPermission({ mode: "read" }) : Promise.resolve("prompt");
+      return query.then(function (perm) {
+        if (perm !== "granted") return;
+        return collectFiles(handle).then(function (files) {
+          if (files.length) readFolder(files);
+        });
+      });
+    }).catch(function () {});
+  }
+
+  function cloneLines(lines) {
+    return (lines || []).map(function (line) {
+      return { id: line.id, axis: line.axis, value: line.value, added: !!line.added };
+    });
+  }
+
+  function fontRef(id) {
+    var font = fontById(id);
+    if (!font) return { id: id, name: "", source: "" };
+    return {
+      id: font.id,
+      name: font.name,
+      source: font.source || "local",
+      file: font.file || "",
+      googleId: font.googleId || "",
+      systemId: font.systemId || "",
+      subset: font.subset || "",
+      weight: font.weight || 0
+    };
+  }
+
+  function findLive(ref) {
+    if (!ref) return null;
+    return fontById(ref.id)
+      || fonts().filter(function (font) { return ref.googleId && font.googleId === ref.googleId; })[0]
+      || fonts().filter(function (font) { return ref.systemId && font.systemId === ref.systemId; })[0]
+      || fonts().filter(function (font) { return ref.file && font.file === ref.file; })[0]
+      || null;
+  }
+
+  function bufferToBase64(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var binary = "";
+    var size = 0x8000;
+    var index;
+    for (index = 0; index < bytes.length; index += size) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(index, index + size));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBuffer(data) {
+    var binary = atob(data);
+    var bytes = new Uint8Array(binary.length);
+    var index;
+    for (index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes.buffer;
+  }
+
+  function addParsed(record, buffer) {
+    var existing = findLive(record);
+    if (existing) return existing;
+    var parsed = opentype.parse(buffer);
+    var entry = {
+      id: record.id || ("file-" + (record.file || record.name || "font")),
+      name: record.name || record.file || "Font",
+      source: record.source === "google" ? "google" : "local",
+      file: record.file || "",
+      googleId: record.googleId || "",
+      systemId: record.systemId || "",
+      subset: record.subset || "",
+      weight: record.weight || 0,
+      parsed: parsed,
+      buffer: buffer,
+      on: false
+    };
+    fonts().push(entry);
+    registerFace(entry);
+    remember(entry);
+    return entry;
+  }
+
+  function savePreset() {
+    var left = fontById(state.a);
+    var right = fontById(state.b);
+    if (!left || !right) return;
+    var preset = {
+      id: "preset-" + Date.now().toString(36) + "-" + Math.random().toString(16).slice(2, 6),
+      savedAt: new Date().toISOString(),
+      a: fontRef(state.a),
+      b: fontRef(state.b),
+      grid: state.grid,
+      lines: cloneLines(state.lines),
+      letterLines: {},
+      letters: state.letters,
+      mass: state.mass,
+      hybrid: state.hybrid,
+      mix: state.mix,
+      scaleA: state.scaleA || 1,
+      scaleB: state.scaleB || 1,
+      guide: state.guide,
+      text: composer.value
+    };
+    Object.keys(state.letterLines).forEach(function (key) {
+      preset.letterLines[key] = cloneLines(state.letterLines[key]);
+    });
+    state.presetId = preset.id;
+    presets.unshift(preset);
+    remember(left);
+    remember(right);
+    var keep = window.KVSStore ? KVSStore.putPreset(preset) : Promise.resolve();
+    keep.then(function () {
+      paintPresets();
+      setStatus("Saved combination");
+    }).catch(function () {
+      paintPresets();
+      setStatus("Saved for this visit. Export a JSON backup.");
+    });
+  }
+
+  function paintPresets() {
+    var list = document.getElementById("preset-list");
+    list.innerHTML = "";
+    if (!presets.length) {
+      var empty = document.createElement("p");
+      empty.className = "note";
+      empty.textContent = "No saved combinations";
+      list.appendChild(empty);
+      return;
+    }
+    presets.forEach(function (preset) {
+      var row = document.createElement("div");
+      row.className = "preset";
+      var open = document.createElement("button");
+      open.type = "button";
+      open.className = "preset-open";
+      open.setAttribute("aria-pressed", preset.id === state.presetId ? "true" : "false");
+      var board = document.createElement("canvas");
+      board.width = 220;
+      board.height = 36;
+      var meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = ((preset.a && preset.a.name) || "—") + " / " + ((preset.b && preset.b.name) || "—");
+      open.appendChild(board);
+      open.appendChild(meta);
+      open.addEventListener("click", function () { applyPreset(preset); });
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "preset-delete";
+      remove.setAttribute("aria-label", "Delete combination");
+      remove.textContent = "×";
+      remove.addEventListener("click", function () {
+        presets = presets.filter(function (item) { return item.id !== preset.id; });
+        if (state.presetId === preset.id) state.presetId = "";
+        if (window.KVSStore) KVSStore.deletePreset(preset.id).catch(function () {});
+        paintPresets();
+      });
+      row.appendChild(open);
+      row.appendChild(remove);
+      list.appendChild(row);
+      preset._board = board;
+    });
+    drawPreviews();
+  }
+
+  function drawPreviews() {
+    var job = previewJob + 1;
+    previewJob = job;
+    var index = 0;
+    function step() {
+      if (job !== previewJob) return;
+      var preset = presets[index];
+      index += 1;
+      if (!preset) return;
+      if (preset._board) paintSample(preset, preset._board);
+      if (index < presets.length) setTimeout(step, 0);
+    }
+    step();
+  }
+
+  function paintSample(preset, board) {
+    var g = board.getContext("2d");
+    var ink = document.body.dataset.theme === "dark" ? "#ffffff" : "#000000";
+    var paper = document.body.dataset.theme === "dark" ? "#000000" : "#ffffff";
+    var selected = preset.id === state.presetId;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, board.width, board.height);
+    g.fillStyle = selected ? ink : paper;
+    g.fillRect(0, 0, board.width, board.height);
+    g.fillStyle = selected ? paper : ink;
+    var left = findLive(preset.a);
+    var right = findLive(preset.b);
+    if (!left || !right) {
+      g.font = "15px sans-serif";
+      g.fillText("SAMPLE", 8, 24);
+      return;
+    }
+    var spec = {
+      grid: preset.grid,
+      h: (preset.lines || []).filter(function (line) { return line.axis === "h"; }).map(function (line) { return line.value; }),
+      v: (preset.lines || []).filter(function (line) { return line.axis === "v"; }).map(function (line) { return line.value; }),
+      mass: !!preset.mass,
+      hybrid: !!preset.hybrid,
+      mix: preset.mix,
+      scaleA: preset.scaleA || 1,
+      scaleB: preset.scaleB || 1
+    };
+    var units = left.parsed.unitsPerEm || 1000;
+    var scale = 20 / units;
+    var made = Array.from("SAMPLE").map(function (ch) {
+      return FontRemix.remixChar(left.parsed, right.parsed, ch, spec);
+    });
+    var total = made.reduce(function (sum, item) { return sum + ((item && item.advance) || units * 0.5); }, 0) * scale;
+    var cursor = Math.max(4, (board.width - total) / 2);
+    g.beginPath();
+    made.forEach(function (item) {
+      if (item) traceOn(g, item.path, cursor, 28, scale);
+      cursor += ((item && item.advance) || units * 0.5) * scale;
+    });
+    g.fill();
+  }
+
+  function applyPreset(preset) {
+    var left = findLive(preset.a);
+    var right = findLive(preset.b);
+    if (!left || !right) {
+      setStatus("A font from this combination is missing. Import the JSON backup.");
+      return;
+    }
+    state.presetId = preset.id;
+    state.a = left.id;
+    state.b = right.id;
+    state.grid = preset.grid || state.grid;
+    state.lines = cloneLines(preset.lines);
+    if (!state.lines.length) state.lines = defaultLines(state.grid);
+    state.letterLines = {};
+    Object.keys(preset.letterLines || {}).forEach(function (key) {
+      state.letterLines[key] = cloneLines(preset.letterLines[key]);
+    });
+    state.letters = !!preset.letters;
+    state.mass = !!preset.mass;
+    state.hybrid = !!preset.hybrid;
+    state.mix = preset.mix == null ? 0.5 : preset.mix;
+    state.scaleA = preset.scaleA || 1;
+    state.scaleB = preset.scaleB || 1;
+    state.guide = preset.guide !== false;
+    state.guideView = true;
+    if (preset.text) composer.value = preset.text;
+    document.getElementById("letters-btn").setAttribute("aria-pressed", state.letters ? "true" : "false");
+    document.getElementById("guide-btn").setAttribute("aria-pressed", state.guide ? "true" : "false");
+    document.getElementById("view-guides").setAttribute("aria-pressed", "true");
+    document.getElementById("hybrid-btn").setAttribute("aria-pressed", state.hybrid ? "true" : "false");
+    document.getElementById("mass-btn").setAttribute("aria-pressed", state.mass ? "true" : "false");
+    document.getElementById("mix").value = String(Math.round(state.mix * 100));
+    document.getElementById("scale-a").value = String(Math.round(state.scaleA * 100));
+    document.getElementById("scale-b").value = String(Math.round(state.scaleB * 100));
+    labelScale();
+    document.querySelectorAll("#specimen-grids button").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.dataset.grid === state.grid ? "true" : "false");
+    });
+    writeBack();
+    pairNote();
+    paintMenu();
+    paintPresets();
+    refreshPreviews();
+    draw();
+    setStatus("Loaded combination");
+  }
+
+  function exportPresets() {
+    var needed = {};
+    presets.forEach(function (preset) {
+      [preset.a, preset.b].forEach(function (ref) {
+        if (ref && ref.id) needed[ref.id] = ref;
+      });
+    });
+    var fontsOut = Object.keys(needed).map(function (id) {
+      var ref = needed[id];
+      var live = findLive(ref);
+      var record = {
+        id: ref.id,
+        name: (live && live.name) || ref.name || "",
+        source: (live && live.source) || ref.source || "",
+        file: (live && live.file) || ref.file || "",
+        googleId: (live && live.googleId) || ref.googleId || "",
+        systemId: (live && live.systemId) || ref.systemId || "",
+        subset: (live && live.subset) || ref.subset || "",
+        weight: (live && live.weight) || ref.weight || 0
+      };
+      if (record.source !== "bundled" && live && live.buffer) record.data = bufferToBase64(live.buffer);
+      return record;
+    });
+    var stored = presets.map(function (preset) {
+      var copy = {};
+      Object.keys(preset).forEach(function (key) {
+        if (key.charAt(0) !== "_") copy[key] = preset[key];
+      });
+      return copy;
+    });
+    download("kvs-font-match-presets.json", JSON.stringify({
+      kind: "kvs-font-match",
+      version: 1,
+      presets: stored,
+      fonts: fontsOut
+    }), "application/json");
+    setStatus("Exported " + stored.length + " combinations");
+  }
+
+  function googleFile(record) {
+    return "https://cdn.jsdelivr.net/fontsource/fonts/" + record.googleId + "@latest/" + (record.subset || "latin") + "-" + (record.weight || 400) + "-normal.ttf";
+  }
+
+  function importBackup(data) {
+    if (!data || data.kind !== "kvs-font-match" || !Array.isArray(data.presets)) {
+      setStatus("That file is not a font match backup.");
+      return Promise.resolve();
+    }
+    var files = data.fonts || [];
+    return Promise.all(files.map(function (record) {
+      if (!record) return null;
+      if (record.data) {
+        try { addParsed(record, base64ToBuffer(record.data)); } catch (error) {}
+        return null;
+      }
+      if (record.googleId && !findLive(record)) {
+        return fetch(googleFile(record)).then(function (response) {
+          if (!response.ok) throw new Error("missing");
+          return response.arrayBuffer();
+        }).then(function (buffer) {
+          addParsed(record, buffer);
+        }).catch(function () {});
+      }
+      return null;
+    })).then(function () {
+      data.presets.forEach(function (preset) {
+        if (!preset || !preset.id) return;
+        var index = -1;
+        presets.forEach(function (item, i) { if (item.id === preset.id) index = i; });
+        if (index >= 0) presets[index] = preset;
+        else presets.unshift(preset);
+        if (window.KVSStore) KVSStore.putPreset(preset).catch(function () {});
+      });
+      if (window.KVS && window.KVS.refreshFonts) window.KVS.refreshFonts();
+      paintMenu();
+      paintPresets();
+      setStatus(data.presets.length + " combinations imported");
+    });
+  }
+
+  function drawGlyphs() {
+    var board = document.getElementById("glyphs");
+    var view = document.getElementById("glyphs-view");
+    var left = fontById(state.a);
+    var right = fontById(state.b);
+    var width = view.clientWidth || 800;
+    var chars = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,-!?&@#$%*+");
+    var cols = width < 520 ? 7 : 13;
+    var cell = Math.max(48, Math.floor(width / cols));
+    var rows = Math.ceil(chars.length / cols);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    board.style.width = (cols * cell) + "px";
+    board.style.height = (rows * cell) + "px";
+    board.width = Math.max(1, Math.round(cols * cell * dpr));
+    board.height = Math.max(1, Math.round(rows * cell * dpr));
+    var g = board.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cols * cell, rows * cell);
+    if (!left || !right) return;
+    var job = glyphJob + 1;
+    glyphJob = job;
+    var spec = specFrom(state.lines, state.grid);
+    var units = left.parsed.unitsPerEm || 1000;
+    var scale = (cell * 0.62) / units;
+    var ink = document.body.dataset.theme === "dark" ? "#ffffff" : "#000000";
+    var index = 0;
+    function step() {
+      if (job !== glyphJob) return;
+      var end = Math.min(chars.length, index + 4);
+      g.fillStyle = ink;
+      for (; index < end; index += 1) {
+        var made = FontRemix.remixChar(left.parsed, right.parsed, chars[index], spec);
+        var col = index % cols;
+        var row = Math.floor(index / cols);
+        var advance = (made && made.advance) || units * 0.5;
+        var x = col * cell + (cell - advance * scale) / 2;
+        var y = row * cell + cell * 0.72;
+        g.beginPath();
+        if (made) traceOn(g, made.path, x, y, scale);
+        g.fill();
+      }
+      if (index < chars.length) requestAnimationFrame(step);
+    }
+    step();
+  }
+
   document.getElementById("save-svg").addEventListener("click", saveSvg);
   document.getElementById("save-font").addEventListener("click", saveFont);
   window.addEventListener("resize", draw);

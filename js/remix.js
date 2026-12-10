@@ -403,16 +403,30 @@
     return contours.slice().sort(function (a, b) { return Math.abs(ringArea(b)) - Math.abs(ringArea(a)); });
   }
 
-  function hybridPath(glyphA, glyphB, mix, mass) {
-    var contoursA = bySize(contoursOf(glyphA.path, 1.2));
-    var contoursB = bySize(contoursOf(glyphB.path, 1.2));
+  function scaledPath(path, factor) {
+    if (!path || factor === 1) return path || new opentype.Path();
+    var rings = scaleContours(contoursOf(path, 1.1), { x: 0, y: 0 }, factor);
+    return rings.length ? pathFromContours(rings) : path;
+  }
+
+  function factorOf(value) {
+    var number = Number(value);
+    if (!isFinite(number) || number <= 0) return 1;
+    return Math.min(3, Math.max(0.2, number));
+  }
+
+  function hybridPath(glyphA, glyphB, mix, mass, scaleA, scaleB) {
+    scaleA = scaleA || 1;
+    scaleB = scaleB || 1;
+    var contoursA = scaleContours(bySize(contoursOf(glyphA.path, 1.2)), { x: 0, y: 0 }, scaleA);
+    var contoursB = scaleContours(bySize(contoursOf(glyphB.path, 1.2)), { x: 0, y: 0 }, scaleB);
     if (!contoursA.length) return glyphB.path;
     if (!contoursB.length) return glyphA.path;
     var shift = 0;
     if (mass) {
       var centerA = pathCenter(glyphA.path);
       var centerB = pathCenter(glyphB.path);
-      if (centerA && centerB) shift = centerA.x - centerB.x;
+      if (centerA && centerB) shift = centerA.x * scaleA - centerB.x * scaleB;
     }
     contoursB = bySize(shiftContours(contoursB, shift));
     var t = Math.max(0, Math.min(1, mix == null ? 0.5 : mix));
@@ -431,14 +445,16 @@
   function remixChar(fontA, fontB, ch, spec) {
     var glyphA = glyphOf(fontA, ch);
     var glyphB = glyphOf(fontB, ch);
+    var scaleA = factorOf(spec.scaleA);
+    var scaleB = factorOf(spec.scaleB);
     var advance = Math.max(
-      (glyphA && glyphA.advanceWidth) || 0,
-      (glyphB && glyphB.advanceWidth) || 0,
+      ((glyphA && glyphA.advanceWidth) || 0) * (glyphA ? scaleA : 1),
+      ((glyphB && glyphB.advanceWidth) || 0) * (glyphB ? scaleB : 1),
       fontA.unitsPerEm * 0.25
     );
     if (!glyphA && !glyphB) return { path: new opentype.Path(), advance: advance };
-    if (!glyphA) return { path: glyphB.path, advance: glyphB.advanceWidth || advance };
-    if (!glyphB) return { path: glyphA.path, advance: glyphA.advanceWidth || advance };
+    if (!glyphA) return { path: scaledPath(glyphB.path, scaleB), advance: advance };
+    if (!glyphB) return { path: scaledPath(glyphA.path, scaleA), advance: advance };
     if (ch === " ") return { path: new opentype.Path(), advance: advance };
     if (spec.hybrid) {
       var blend = Math.max(0, Math.min(1, spec.mix == null ? 0.5 : spec.mix));
@@ -447,7 +463,9 @@
         grid: spec.grid,
         h: axis === "h" ? [900 - blend * 820] : (spec.h || []),
         v: axis === "v" ? [0.92 - blend * 0.84] : (spec.v || []),
-        mass: spec.mass
+        mass: spec.mass,
+        scaleA: scaleA,
+        scaleB: scaleB
       };
     }
 
@@ -468,10 +486,10 @@
     if (spec.mass) {
       var centerA = pathCenter(glyphA.path);
       var centerB = pathCenter(glyphB.path);
-      if (centerA && centerB) shift = centerA.x - centerB.x;
+      if (centerA && centerB) shift = centerA.x * scaleA - centerB.x * scaleB;
     }
-    var contoursA = contoursOf(glyphA.path, 1.1);
-    var contoursB = shiftContours(contoursOf(glyphB.path, 1.1), shift);
+    var contoursA = scaleContours(contoursOf(glyphA.path, 1.1), { x: 0, y: 0 }, scaleA);
+    var contoursB = shiftContours(scaleContours(contoursOf(glyphB.path, 1.1), { x: 0, y: 0 }, scaleB), shift);
     var pieces = [];
     function take(contours, rect) {
       clipContours(contours, rect).forEach(function (ring) { pieces.push(ring); });

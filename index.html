@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>KVS tools [Font match]</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff' stroke='%23000'/%3E%3Crect x='1' y='1' width='7' height='14' fill='%23000'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/styles.css?v=5" />
+  <link rel="stylesheet" href="css/styles.css?v=6" />
 </head>
 <body data-view="specimen">
   <header class="mast">
@@ -19,10 +19,11 @@
 
   <div class="columns" id="shell">
     <section class="panel" id="specimen-tools" aria-label="Type">
-      <div class="modes" role="group" aria-label="View">
+      <div class="modes view-nav" role="group" aria-label="View">
         <button type="button" id="view-specimen" aria-pressed="true">Specimen</button>
         <button type="button" id="view-sheet" aria-pressed="false">Sheet</button>
         <button type="button" id="view-slice" aria-pressed="false">Slice</button>
+        <button type="button" id="view-glyphs" aria-pressed="false">Glyphs</button>
       </div>
 
       <h2>Fonts</h2>
@@ -41,6 +42,16 @@
       <button type="button" id="local-fonts">Installed fonts</button>
       <button type="button" id="open-folder">Open folder</button>
       <input id="folder" type="file" accept=".ttf,.otf,.woff,.woff2" webkitdirectory multiple hidden />
+
+      <h2 class="section">Saved</h2>
+      <button type="button" id="save-preset">Save combination</button>
+      <div id="preset-list" aria-label="Saved combinations"></div>
+      <div class="modes">
+        <button type="button" id="export-presets">Export</button>
+        <button type="button" id="import-presets">Import</button>
+      </div>
+      <input id="preset-file" type="file" accept="application/json,.json" hidden />
+      <p class="note">Combinations stay in this browser. Export writes a JSON backup with the fonts and cuts. Import reads that file back if the cache is cleared.</p>
 
       <h2 class="section">Grid</h2>
       <div class="grids" id="specimen-grids" role="group" aria-label="Grid">
@@ -83,6 +94,12 @@
       <label class="param" for="size">Size
         <input id="size" type="range" min="40" max="900" value="280" />
       </label>
+      <label class="param" for="scale-a"><span id="scale-a-label">Scale I 100</span>
+        <input id="scale-a" type="range" min="40" max="220" value="100" />
+      </label>
+      <label class="param" for="scale-b"><span id="scale-b-label">Scale II 100</span>
+        <input id="scale-b" type="range" min="40" max="220" value="100" />
+      </label>
       <label class="param" for="track">Tracking
         <input id="track" type="range" min="-40" max="200" value="0" />
       </label>
@@ -99,10 +116,11 @@
     </section>
 
     <section class="panel" id="sheet-tools" aria-label="Fonts">
-      <div class="modes" role="group" aria-label="View">
+      <div class="modes view-nav" role="group" aria-label="View">
         <button type="button" id="view-specimen-2" aria-pressed="false">Specimen</button>
         <button type="button" id="view-sheet-2" aria-pressed="true">Sheet</button>
         <button type="button" id="view-slice-2" aria-pressed="false">Slice</button>
+        <button type="button" id="view-glyphs-2" aria-pressed="false">Glyphs</button>
       </div>
       <h2>Fonts</h2>
       <p class="note">Check the group. All mixes every pair both ways, on every grid that is on.</p>
@@ -125,10 +143,11 @@
     </section>
 
     <section class="panel" id="slice-tools" aria-label="Slice">
-      <div class="modes" role="group" aria-label="View">
+      <div class="modes view-nav" role="group" aria-label="View">
         <button type="button" id="view-specimen-3" aria-pressed="false">Specimen</button>
         <button type="button" id="view-sheet-3" aria-pressed="false">Sheet</button>
         <button type="button" id="view-slice-3" aria-pressed="true">Slice</button>
+        <button type="button" id="view-glyphs-3" aria-pressed="false">Glyphs</button>
       </div>
       <h2>Image</h2>
       <button type="button" id="slice-open">Add image</button>
@@ -178,6 +197,9 @@
         <svg id="stage" role="img" aria-label="Variation sheet"></svg>
         <p id="status" role="status"></p>
       </div>
+      <div id="glyphs-view">
+        <canvas id="glyphs" aria-label="Glyph overview of the font mix"></canvas>
+      </div>
       <div id="slice-view">
         <div class="slice-pane" id="slice-source">
           <canvas id="slice-original" aria-label="Original image"></canvas>
@@ -224,9 +246,10 @@
   <canvas id="paper" hidden></canvas>
   <script src="vendor/opentype.min.js"></script>
   <script src="vendor/paper-core.min.js"></script>
-  <script src="js/remix.js?v=8"></script>
-  <script src="js/app.js?v=8"></script>
-  <script src="js/specimen.js?v=8"></script>
+  <script src="js/store.js?v=1"></script>
+  <script src="js/remix.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
+  <script src="js/specimen.js?v=10"></script>
   <script src="js/slice.js?v=2"></script>
 </body>
 </html>
