@@ -52,6 +52,7 @@ button:disabled, select:disabled { opacity: 0.4; }
 }
 
 .name, .mast-note, h2, .note, label { margin: 0; font-weight: 400; text-transform: uppercase; }
+.name a { color: inherit; }
 .mast-note { color: var(--muted); }
 .theme, .modes { display: flex; }
 .theme button + button, .modes button + button { border-left: 0; }

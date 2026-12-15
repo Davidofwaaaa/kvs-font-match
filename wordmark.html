@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KVS tools [Wordmark]</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff' stroke='%23000'/%3E%3Cpath d='M3 3h2v10H3zm4 0h2l2 6 2-6h2l-3 10H9z' fill='%23000'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/wordmark.css?v=2" />
+</head>
+<body>
+  <header class="mast">
+    <p class="name"><a href="index.html">KVS tools [Font match]</a> · Wordmark</p>
+    <p class="mast-note" id="mast-note">WORDMARK</p>
+    <div class="theme" role="group" aria-label="Color mode">
+      <button type="button" id="theme-light" aria-pressed="true">Light</button>
+      <button type="button" id="theme-dark" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+  <div class="columns">
+    <section class="panel" aria-label="Animation">
+      <h2>Play</h2>
+      <div class="modes">
+        <button type="button" id="play" aria-pressed="false">Play</button>
+        <button type="button" id="restart">Restart</button>
+      </div>
+      <label class="param" for="scrub">Time
+        <input id="scrub" type="range" min="0" max="1000" value="0" />
+      </label>
+      <label class="checks"><input id="loop" type="checkbox" /> Loop</label>
+      <label class="checks"><input id="return-step" type="checkbox" /> Return to the small word</label>
+
+      <h2 class="section">Flow</h2>
+      <label class="param" for="flow">What moves
+        <select id="flow">
+          <option value="full">Full flow, small to split</option>
+          <option value="grow">Grow the word</option>
+          <option value="split">Split K and S</option>
+          <option value="settle">Return from the split</option>
+        </select>
+      </label>
+      <p class="note">The poses are the three frames in the identity motion test. Frame 1 is the small word. Frame 2 is the large word. Frame 3 keeps V up and drops K and S.</p>
+      <label class="param" for="grow-time"><span id="grow-label">Grow 0.90s</span>
+        <input id="grow-time" type="range" min="5" max="400" value="90" />
+      </label>
+      <label class="param" for="split-time"><span id="split-label">Split 1.10s</span>
+        <input id="split-time" type="range" min="5" max="400" value="110" />
+      </label>
+      <label class="param" for="hold-time"><span id="hold-label">Hold 0.40s</span>
+        <input id="hold-time" type="range" min="0" max="200" value="40" />
+      </label>
+
+      <h2 class="section">Channels</h2>
+      <label class="checks"><input id="ch-position" type="checkbox" checked /> Position</label>
+      <label class="checks"><input id="ch-scale" type="checkbox" checked /> Scale</label>
+      <label class="checks"><input id="ch-opacity" type="checkbox" /> Opacity</label>
+      <label class="param" for="ease">Easing
+        <select id="ease">
+          <option value="linear">Linear</option>
+          <option value="easeIn">Ease in</option>
+          <option value="easeOut" selected>Ease out</option>
+          <option value="easeInOut">Ease in out</option>
+          <option value="easeOutExpo">Ease out expo</option>
+          <option value="custom">Custom curve</option>
+        </select>
+      </label>
+      <div class="bezier" id="bezier" hidden>
+        <input id="bx1" type="number" min="0" max="1" step="0.01" value="0.16" aria-label="Curve x1" />
+        <input id="by1" type="number" min="-1" max="2" step="0.01" value="1" aria-label="Curve y1" />
+        <input id="bx2" type="number" min="0" max="1" step="0.01" value="0.3" aria-label="Curve x2" />
+        <input id="by2" type="number" min="-1" max="2" step="0.01" value="1" aria-label="Curve y2" />
+      </div>
+      <label class="param" for="fade-time"><span id="fade-label">Opacity speed 0.45s</span>
+        <input id="fade-time" type="range" min="1" max="300" value="45" />
+      </label>
+      <label class="param" for="op-0">Frame 1 opacity
+        <input id="op-0" type="range" min="0" max="100" value="100" />
+      </label>
+      <label class="param" for="op-1">Frame 2 opacity
+        <input id="op-1" type="range" min="0" max="100" value="100" />
+      </label>
+      <label class="param" for="op-2">Frame 3 opacity
+        <input id="op-2" type="range" min="0" max="100" value="100" />
+      </label>
+
+      <h2 class="section">Letters</h2>
+      <div class="letter-row"><label class="checks"><input id="show-K" type="checkbox" checked /> K</label><label class="param" for="lag-K"><span id="lag-K-label">Delay 0ms</span><input id="lag-K" type="range" min="0" max="80" value="0" /></label></div>
+      <div class="letter-row"><label class="checks"><input id="show-V" type="checkbox" checked /> V</label><label class="param" for="lag-V"><span id="lag-V-label">Delay 0ms</span><input id="lag-V" type="range" min="0" max="80" value="0" /></label></div>
+      <div class="letter-row"><label class="checks"><input id="show-S" type="checkbox" checked /> S</label><label class="param" for="lag-S"><span id="lag-S-label">Delay 0ms</span><input id="lag-S" type="range" min="0" max="80" value="0" /></label></div>
+
+      <h2 class="section">Picture</h2>
+      <label class="param" for="ratio">Aspect
+        <select id="ratio">
+          <option value="poster" selected>Poster</option>
+          <option value="9:16">9:16</option>
+          <option value="3:4">3:4</option>
+          <option value="4:5">4:5</option>
+          <option value="1:1">1:1</option>
+          <option value="4:3">4:3</option>
+          <option value="16:9">16:9</option>
+        </select>
+      </label>
+      <label class="color-row">Foreground <input id="ink" type="color" value="#000000" /></label>
+      <label class="color-row">Background <input id="paper" type="color" value="#ffffff" /></label>
+      <label class="checks"><input id="checker" type="checkbox" /> Preview the alpha</label>
+
+      <h2 class="section">Export</h2>
+      <label class="param" for="edge">Long edge
+        <select id="edge">
+          <option value="1080">1080</option>
+          <option value="1440">1440</option>
+          <option value="2160" selected>2160</option>
+          <option value="3840">3840</option>
+        </select>
+      </label>
+      <label class="param" for="fps">Frames / second
+        <select id="fps">
+          <option value="24">24</option>
+          <option value="30" selected>30</option>
+          <option value="60">60</option>
+        </select>
+      </label>
+      <label class="checks"><input id="bake" type="checkbox" /> Bake the background into the file</label>
+      <button type="button" id="export">Export alpha video</button>
+      <p class="note">The file is a WebM. With the background left out, the letters sit on a real alpha channel. Chrome plays that transparency.</p>
+      <p class="note" id="status"></p>
+    </section>
+    <section class="field" id="field" aria-label="Preview">
+      <div class="stage" id="stage">
+        <canvas id="view" aria-label="Wordmark animation"></canvas>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="js/wordmark.js?v=2"></script>
+</body>
+</html>
