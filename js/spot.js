@@ -139,7 +139,7 @@
     draft.sample = null;
     draft.plate = null;
     showOriginal = true;
-    document.getElementById("spot-original").setAttribute("aria-pressed", "true");
+    labelOriginal();
     document.getElementById("spot-name").textContent = fileName + " · " + full.width + "×" + full.height + (full.width === image.width && full.height === image.height ? "" : " from " + image.width + "×" + image.height);
     paintLayers();
     labelPick();
@@ -195,15 +195,27 @@
     return layer.plate;
   }
 
+  function labelOriginal() {
+    var button = document.getElementById("spot-original");
+    button.textContent = showOriginal ? "Original on" : "Original off";
+    button.setAttribute("aria-pressed", showOriginal ? "true" : "false");
+  }
+
   function paintLayers() {
     var host = document.getElementById("spot-layers");
     host.innerHTML = "";
     layers.forEach(function (layer) {
+      var card = document.createElement("div");
       var row = document.createElement("div");
+      var tools = document.createElement("div");
       var name = document.createElement("button");
       var show = document.createElement("button");
+      var color = document.createElement("input");
+      var png = document.createElement("button");
       var remove = document.createElement("button");
+      card.className = "spot-card";
       row.className = "spot-row";
+      tools.className = "spot-tools";
       name.type = "button";
       name.textContent = layer.name;
       name.setAttribute("aria-pressed", layer.id === selectedId ? "true" : "false");
@@ -215,14 +227,28 @@
         draw();
       });
       show.type = "button";
-      show.textContent = "On";
+      show.textContent = layer.visible ? "On" : "Off";
       show.setAttribute("aria-pressed", layer.visible ? "true" : "false");
       show.setAttribute("aria-label", "Show " + layer.name);
       show.addEventListener("click", function () {
         layer.visible = !layer.visible;
-        paintLayers();
+        show.textContent = layer.visible ? "On" : "Off";
+        show.setAttribute("aria-pressed", layer.visible ? "true" : "false");
         draw();
       });
+      color.type = "color";
+      color.value = layer.fill;
+      color.setAttribute("aria-label", layer.name + " color");
+      color.addEventListener("input", function () {
+        layer.fill = color.value;
+        layer.plate = null;
+        if (selectedId === layer.id) document.getElementById("spot-fill").value = layer.fill;
+        draw();
+      });
+      png.type = "button";
+      png.textContent = "PNG";
+      png.setAttribute("aria-label", "Export " + layer.name);
+      png.addEventListener("click", function () { exportLayer(layer); });
       remove.type = "button";
       remove.textContent = "×";
       remove.setAttribute("aria-label", "Remove " + layer.name);
@@ -235,8 +261,12 @@
       });
       row.appendChild(name);
       row.appendChild(show);
-      row.appendChild(remove);
-      host.appendChild(row);
+      tools.appendChild(color);
+      tools.appendChild(png);
+      tools.appendChild(remove);
+      card.appendChild(row);
+      card.appendChild(tools);
+      host.appendChild(card);
     });
   }
 
@@ -419,76 +449,16 @@
     return canvas;
   }
 
-  function crc32(data) {
-    var table = crc32.table;
-    var crc = 0xffffffff;
-    var i;
-    var n;
-    var c;
-    var k;
-    if (!table) {
-      table = [];
-      for (n = 0; n < 256; n += 1) {
-        c = n;
-        for (k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-        table[n] = c >>> 0;
-      }
-      crc32.table = table;
+  function exportLayer(layer) {
+    if (!picture) {
+      status("Open an image first.");
+      return;
     }
-    for (i = 0; i < data.length; i += 1) crc = table[(crc ^ data[i]) & 255] ^ (crc >>> 8);
-    return (crc ^ 0xffffffff) >>> 0;
-  }
-
-  function zipStore(files) {
-    var parts = [];
-    var central = [];
-    var offset = 0;
-    files.forEach(function (file) {
-      var name = new TextEncoder().encode(file.name);
-      var crc = crc32(file.data);
-      var local = new DataView(new ArrayBuffer(30));
-      var head;
-      var dir;
-      local.setUint32(0, 0x04034b50, true);
-      local.setUint16(4, 20, true);
-      local.setUint16(8, 0, true);
-      local.setUint32(14, crc, true);
-      local.setUint32(18, file.data.length, true);
-      local.setUint32(22, file.data.length, true);
-      local.setUint16(26, name.length, true);
-      head = new Uint8Array(local.buffer);
-      parts.push(head, name, file.data);
-      dir = new DataView(new ArrayBuffer(46));
-      dir.setUint32(0, 0x02014b50, true);
-      dir.setUint16(4, 20, true);
-      dir.setUint16(6, 20, true);
-      dir.setUint32(16, crc, true);
-      dir.setUint32(20, file.data.length, true);
-      dir.setUint32(24, file.data.length, true);
-      dir.setUint16(28, name.length, true);
-      dir.setUint32(42, offset, true);
-      central.push(new Uint8Array(dir.buffer), name);
-      offset += head.length + name.length + file.data.length;
+    status("Exporting " + layer.name + "…");
+    canvasBlob(layerCanvas(layer)).then(function (blob) {
+      downloadBlob(blob, layer.name.toLowerCase().replace(/\s+/g, "-") + ".png");
+      status("Exported " + layer.name + ".");
     });
-    var centralSize = central.reduce(function (sum, part) { return sum + part.length; }, 0);
-    var end = new DataView(new ArrayBuffer(22));
-    var all;
-    var size;
-    var out;
-    var cursor = 0;
-    end.setUint32(0, 0x06054b50, true);
-    end.setUint16(8, files.length, true);
-    end.setUint16(10, files.length, true);
-    end.setUint32(12, centralSize, true);
-    end.setUint32(16, offset, true);
-    all = parts.concat(central, [new Uint8Array(end.buffer)]);
-    size = all.reduce(function (sum, part) { return sum + part.length; }, 0);
-    out = new Uint8Array(size);
-    all.forEach(function (part) {
-      out.set(part, cursor);
-      cursor += part.length;
-    });
-    return out;
   }
 
   function exportTogether() {
@@ -504,36 +474,6 @@
     canvasBlob(togetherCanvas()).then(function (blob) {
       downloadBlob(blob, "kvs-spot.png");
       status("Exported the overlay.");
-    });
-  }
-
-  function exportSeparate() {
-    var files = [];
-    var jobs = [];
-    if (!picture) {
-      status("Open an image first.");
-      return;
-    }
-    if (showOriginal) jobs.push({ name: "original.png", canvas: layerCanvas(null) });
-    visibleLayers().forEach(function (layer) {
-      jobs.push({ name: layer.name.toLowerCase().replace(/\s+/g, "-") + ".png", canvas: layerCanvas(layer) });
-    });
-    if (!jobs.length) {
-      status("Turn a layer on.");
-      return;
-    }
-    status("Exporting…");
-    jobs.reduce(function (chain, job) {
-      return chain.then(function () {
-        return canvasBlob(job.canvas).then(function (blob) {
-          return blob.arrayBuffer().then(function (buffer) {
-            files.push({ name: job.name, data: new Uint8Array(buffer) });
-          });
-        });
-      });
-    }, Promise.resolve()).then(function () {
-      downloadBlob(new Blob([zipStore(files)], { type: "application/zip" }), "kvs-spot.zip");
-      status("Exported " + files.length + (files.length === 1 ? " layer." : " layers."));
     });
   }
 
@@ -605,11 +545,10 @@
   });
   document.getElementById("spot-original").addEventListener("click", function () {
     showOriginal = !showOriginal;
-    document.getElementById("spot-original").setAttribute("aria-pressed", showOriginal ? "true" : "false");
+    labelOriginal();
     draw();
   });
   document.getElementById("spot-together").addEventListener("click", exportTogether);
-  document.getElementById("spot-separate").addEventListener("click", exportSeparate);
   window.addEventListener("resize", queueDraw);
   labelControls();
   window.KVS = window.KVS || {};

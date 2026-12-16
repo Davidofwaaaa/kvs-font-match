@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>KVS tools [Font match]</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff' stroke='%23000'/%3E%3Crect x='1' y='1' width='7' height='14' fill='%23000'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/styles.css?v=9" />
+  <link rel="stylesheet" href="css/styles.css?v=10" />
 </head>
 <body data-view="specimen">
   <header class="mast">
@@ -226,14 +226,11 @@
       <button type="button" id="spot-add">Add spot</button>
       <button type="button" id="spot-new">New spot</button>
       <h2 class="section">Layers</h2>
-      <div class="spot-row">
-        <button type="button" id="spot-original" aria-pressed="true">Original</button>
-      </div>
+      <button type="button" id="spot-original" aria-pressed="true">Original on</button>
       <div id="spot-layers"></div>
-      <p class="note">Click the original to pick a color. Range widens the match, and the fill covers that mask. A selected spot takes the next click. Turn layers off to hide them.</p>
+      <p class="note">Click the original to pick a color. Each mask has its own on/off switch, color, and PNG. Original on hides and shows the photograph. Together exports the picture as it looks now.</p>
       <h2 class="section">Export</h2>
       <button type="button" id="spot-together">Together</button>
-      <button type="button" id="spot-separate">Separately</button>
       <p class="note" id="spot-status"></p>
     </section>
 
@@ -309,6 +306,6 @@
   <script src="js/app.js?v=11"></script>
   <script src="js/specimen.js?v=12"></script>
   <script src="js/slice.js?v=3"></script>
-  <script src="js/spot.js?v=1"></script>
+  <script src="js/spot.js?v=2"></script>
 </body>
 </html>
