@@ -185,8 +185,16 @@
         <button type="button" id="slice-add-v">V</button>
         <button type="button" id="slice-reset">Reset</button>
       </div>
-      <p class="note">Drag a line on the original. Drag the original to move the selected image. Drag a cell on the right to pan its crop.</p>
+      <p class="note">Drag a line on the original. Drag the original to move the selected image. Drag a cell on the right to choose what that slice shows.</p>
+      <label class="param" for="slice-overlap"><span id="slice-overlap-label">Overlap 0</span>
+        <input id="slice-overlap" type="range" min="0" max="80" value="0" />
+      </label>
+      <label class="param" for="slice-scale"><span id="slice-scale-label">Scale 100</span>
+        <input id="slice-scale" type="range" min="40" max="180" value="100" />
+      </label>
+      <button type="button" id="slice-repeat">Repeat slice</button>
       <button type="button" id="slice-reset-pan">Reset pans</button>
+      <p class="note">Overlap lets each slice cover the next. Repeat slice copies the last cell you dragged onto every slice. Scale resizes the selected image so the pictures can sit on top of each other.</p>
       <h2 class="section">Export</h2>
       <button type="button" id="slice-png">PNG</button>
       <p class="note" id="slice-status"></p>
@@ -300,7 +308,7 @@
   <script src="js/remix.js?v=9"></script>
   <script src="js/app.js?v=10"></script>
   <script src="js/specimen.js?v=11"></script>
-  <script src="js/slice.js?v=2"></script>
+  <script src="js/slice.js?v=3"></script>
   <script src="js/spot.js?v=1"></script>
 </body>
 </html>

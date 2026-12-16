@@ -16,6 +16,8 @@
   var serial = 0;
   var drag = null;
   var fitBox = null;
+  var overlap = 0;
+  var focusKey = null;
 
   var presets = {
     hHalfFold: [{ axis: "h", value: 0.5 }],
@@ -117,8 +119,11 @@
     board.height = h;
     var g = board.getContext("2d");
     layers.forEach(function (layer) {
+      var scale = layer.scale || 1;
+      var dw = layer.image.width * scale;
+      var dh = layer.image.height * scale;
       g.globalCompositeOperation = layer.blend || "source-over";
-      g.drawImage(layer.image, (w - layer.image.width) / 2 + (layer.dx || 0), (h - layer.image.height) / 2 + (layer.dy || 0));
+      g.drawImage(layer.image, (w - dw) / 2 + (layer.dx || 0), (h - dh) / 2 + (layer.dy || 0), dw, dh);
     });
     image = board;
   }
@@ -137,6 +142,7 @@
       name.setAttribute("aria-pressed", index === selectedLayer ? "true" : "false");
       name.addEventListener("click", function () {
         selectedLayer = index;
+        syncScale();
         paintLayers();
       });
       var blend = document.createElement("select");
@@ -168,6 +174,7 @@
       row.appendChild(remove);
       host.appendChild(row);
     });
+    syncScale();
   }
 
   function readImage(file) {
@@ -220,19 +227,18 @@
     var box = prepare(cctx, cut);
     if (box && image) {
       cells().forEach(function (cell) {
-        var pan = clampPan(cell);
-        var sw = (cell.x1 - cell.x0) * image.width;
-        var sh = (cell.y1 - cell.y0) * image.height;
+        var place = placed(cell);
+        if (place.sw <= 1 || place.sh <= 1) return;
         cctx.drawImage(
           image,
-          cell.x0 * image.width + pan.x,
-          cell.y0 * image.height + pan.y,
-          sw,
-          sh,
-          box.x + cell.x0 * box.w,
-          box.y + cell.y0 * box.h,
-          (cell.x1 - cell.x0) * box.w,
-          (cell.y1 - cell.y0) * box.h
+          place.sx,
+          place.sy,
+          place.sw,
+          place.sh,
+          box.x + place.dx * box.w / image.width,
+          box.y + place.dy * box.h / image.height,
+          place.dw * box.w / image.width,
+          place.dh * box.h / image.height
         );
       });
       if (show) {
@@ -323,6 +329,66 @@
     draw();
   }
 
+  function syncScale() {
+    var layer = layers[selectedLayer];
+    var value = layer ? Math.round((layer.scale || 1) * 100) : 100;
+    document.getElementById("slice-scale").value = String(value);
+    document.getElementById("slice-scale-label").textContent = "Scale " + value;
+  }
+
+  function placed(cell) {
+    var pan = clampPan(cell);
+    var growX = (cell.x1 - cell.x0) * overlap;
+    var growY = (cell.y1 - cell.y0) * overlap;
+    var x0 = cell.x0 - growX;
+    var y0 = cell.y0 - growY;
+    var x1 = cell.x1 + growX;
+    var y1 = cell.y1 + growY;
+    var sx = x0 * image.width + pan.x;
+    var sy = y0 * image.height + pan.y;
+    var sw = (x1 - x0) * image.width;
+    var sh = (y1 - y0) * image.height;
+    var dx = x0 * image.width;
+    var dy = y0 * image.height;
+    var dw = sw;
+    var dh = sh;
+    if (sx < 0) { dw += sx; dx -= sx; sw += sx; sx = 0; }
+    if (sy < 0) { dh += sy; dy -= sy; sh += sy; sy = 0; }
+    if (sx + sw > image.width) {
+      dw -= sx + sw - image.width;
+      sw = image.width - sx;
+    }
+    if (sy + sh > image.height) {
+      dh -= sy + sh - image.height;
+      sh = image.height - sy;
+    }
+    return { sx: sx, sy: sy, sw: sw, sh: sh, dx: dx, dy: dy, dw: dw, dh: dh };
+  }
+
+  function repeatSlice() {
+    if (!image) return;
+    var list = cells();
+    var focus = null;
+    var pan;
+    var cx;
+    var cy;
+    if (!list.length) return;
+    list.forEach(function (cell) {
+      if (cell.key === focusKey) focus = cell;
+    });
+    if (!focus) focus = list[Math.floor((list.length - 1) / 2)];
+    pan = pans[focus.key] || { x: 0, y: 0 };
+    cx = (focus.x0 + focus.x1) / 2 * image.width + pan.x;
+    cy = (focus.y0 + focus.y1) / 2 * image.height + pan.y;
+    list.forEach(function (cell) {
+      pans[cell.key] = {
+        x: cx - (cell.x0 + cell.x1) / 2 * image.width,
+        y: cy - (cell.y0 + cell.y1) / 2 * image.height
+      };
+    });
+    draw();
+  }
+
   function cellAt(event) {
     var box = fit(cut);
     if (!box) return null;
@@ -352,7 +418,8 @@
           image: item.image,
           blend: layers.length ? "multiply" : "source-over",
           dx: 0,
-          dy: 0
+          dy: 0,
+          scale: 1
         });
       });
       selectedLayer = Math.max(0, layers.length - 1);
@@ -387,8 +454,22 @@
   });
   document.getElementById("slice-reset-pan").addEventListener("click", function () {
     pans = {};
+    focusKey = null;
     draw();
   });
+  document.getElementById("slice-overlap").addEventListener("input", function (event) {
+    overlap = Number(event.target.value) / 100;
+    document.getElementById("slice-overlap-label").textContent = "Overlap " + event.target.value;
+    draw();
+  });
+  document.getElementById("slice-scale").addEventListener("input", function (event) {
+    var layer = layers[selectedLayer];
+    document.getElementById("slice-scale-label").textContent = "Scale " + event.target.value;
+    if (!layer) return;
+    layer.scale = Number(event.target.value) / 100;
+    draw();
+  });
+  document.getElementById("slice-repeat").addEventListener("click", repeatSlice);
   guidesEl.addEventListener("pointerdown", function (event) {
     var line = event.target.closest(".guide");
     if (!line || event.target.classList.contains("guide-remove")) return;
@@ -427,6 +508,7 @@
     var hit = cellAt(event);
     if (!hit) return;
     if (!pans[hit.cell.key]) pans[hit.cell.key] = { x: 0, y: 0 };
+    focusKey = hit.cell.key;
     drag = { kind: "pan", key: hit.cell.key, x: event.clientX, y: event.clientY, ox: pans[hit.cell.key].x, oy: pans[hit.cell.key].y, scale: hit.box.scale };
     cut.setPointerCapture(event.pointerId);
   });
@@ -455,20 +537,9 @@
     board.height = image.height;
     var g = board.getContext("2d");
     cells().forEach(function (cell) {
-      var pan = clampPan(cell);
-      var sw = (cell.x1 - cell.x0) * image.width;
-      var sh = (cell.y1 - cell.y0) * image.height;
-      g.drawImage(
-        image,
-        cell.x0 * image.width + pan.x,
-        cell.y0 * image.height + pan.y,
-        sw,
-        sh,
-        cell.x0 * image.width,
-        cell.y0 * image.height,
-        sw,
-        sh
-      );
+      var place = placed(cell);
+      if (place.sw <= 1 || place.sh <= 1) return;
+      g.drawImage(image, place.sx, place.sy, place.sw, place.sh, place.dx, place.dy, place.dw, place.dh);
     });
     var link = document.createElement("a");
     link.href = board.toDataURL("image/png");
