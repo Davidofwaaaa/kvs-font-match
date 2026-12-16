@@ -48,25 +48,76 @@
     };
   }
 
+  var warm = [];
+
+  function fontBytes(font) {
+    if (font.buffer) return Promise.resolve(font.buffer);
+    if (font.blob && font.blob.arrayBuffer) return font.blob.arrayBuffer();
+    if (font.handle && font.handle.getFile) {
+      return font.handle.getFile().then(function (file) { return file.arrayBuffer(); });
+    }
+    if (font.stored && window.KVSStore && KVSStore.getFont) {
+      return KVSStore.getFont(font.id).then(function (record) { return record && record.buffer; });
+    }
+    return Promise.resolve(null);
+  }
+
+  function fontHeld(font) {
+    var ids = window.KVS && window.KVS.heldIds ? window.KVS.heldIds() : [];
+    return font.on || ids.indexOf(font.id) !== -1;
+  }
+
+  function releaseFont(font) {
+    if (!font || font.source === "bundled" || fontHeld(font)) return;
+    if (!font.blob && !font.handle && !font.stored) return;
+    font.parsed = null;
+    font.buffer = null;
+  }
+
+  function touchWarm(font) {
+    warm = warm.filter(function (item) { return item !== font; });
+    warm.push(font);
+    while (warm.length > 8) releaseFont(warm.shift());
+  }
+
+  function ensureFont(font) {
+    if (!font) return Promise.resolve(null);
+    if (font.parsed) {
+      touchWarm(font);
+      return Promise.resolve(font);
+    }
+    if (font.loading) return font.loading;
+    font.loading = fontBytes(font).then(function (buffer) {
+      font.loading = null;
+      if (!buffer) throw new Error("missing");
+      font.parsed = opentype.parse(buffer);
+      font.buffer = buffer;
+      touchWarm(font);
+      return font;
+    }).catch(function (error) {
+      font.loading = null;
+      throw error;
+    });
+    return font.loading;
+  }
+
   function adoptStored(record) {
-    if (!record || !record.buffer) return;
+    if (!record || !record.id) return;
     if (fonts.some(function (font) { return font.id === record.id; })) return;
-    try {
-      var parsed = opentype.parse(record.buffer);
-      fonts.push({
-        id: record.id,
-        file: record.file || record.name,
-        name: record.name,
-        source: record.source || "local",
-        googleId: record.googleId || "",
-        systemId: record.systemId || "",
-        subset: record.subset || "",
-        weight: record.weight || 0,
-        parsed: parsed,
-        buffer: record.buffer,
-        on: false
-      });
-    } catch (error) {}
+    fonts.push({
+      id: record.id,
+      file: record.file || record.name,
+      name: record.name,
+      source: record.source || "local",
+      googleId: record.googleId || "",
+      systemId: record.systemId || "",
+      subset: record.subset || "",
+      weight: record.weight || 0,
+      parsed: null,
+      buffer: null,
+      stored: true,
+      on: false
+    });
   }
 
   function boot() {
@@ -101,15 +152,37 @@
       box.checked = font.on;
       box.addEventListener("change", function () {
         font.on = box.checked;
-        runAll();
+        if (!font.on) {
+          runAll();
+          return;
+        }
+        ensureFont(font).then(function () {
+          if (font.buffer && !font.sheetFace) {
+            font.sheetFace = true;
+            var face = new FontFace("kvs-sheet-" + index, font.buffer);
+            face.load().then(function (loaded) {
+              document.fonts.add(loaded);
+              text.style.fontFamily = loaded.family;
+              text.style.fontSize = "16px";
+              text.style.letterSpacing = "0";
+              text.style.textTransform = "none";
+            }).catch(function () {});
+          }
+          runAll();
+        }).catch(function () {
+          font.on = false;
+          box.checked = false;
+          document.getElementById("run-note").textContent = font.name + " could not be read.";
+        });
       });
       var text = document.createElement("span");
       text.textContent = font.name;
       label.appendChild(box);
       label.appendChild(text);
       list.appendChild(label);
-      if (!document.getElementById("face-" + index)) {
-        var face = new FontFace("kvs-" + index, font.buffer);
+      if (font.on && font.buffer && !font.sheetFace) {
+        font.sheetFace = true;
+        var face = new FontFace("kvs-sheet-" + index, font.buffer);
         face.load().then(function (loaded) {
           document.fonts.add(loaded);
           text.style.fontFamily = loaded.family;
@@ -181,18 +254,31 @@
     return found;
   }
 
+  function finishRun(next, label) {
+    Promise.all(selectedFonts().map(ensureFont)).then(function () {
+      variations = next;
+      page = 0;
+      active = variations.length ? 0 : -1;
+      picked = {};
+      document.getElementById("run-note").textContent = variations.length ? label : "Select two fonts and one grid.";
+      draw();
+    }).catch(function () {
+      document.getElementById("run-note").textContent = "A font could not be read.";
+    });
+  }
+
   function runAll() {
-    variations = pairBag(selectedGrids());
-    page = 0;
-    active = variations.length ? 0 : -1;
-    picked = {};
-    document.getElementById("run-note").textContent = variations.length
-      ? variations.length + " variations"
-      : "Select two fonts and one grid.";
-    draw();
+    var bag = pairBag(selectedGrids());
+    finishRun(bag, bag.length + " variations");
   }
 
   function randomize() {
+    Promise.all(selectedFonts().map(ensureFont)).then(function () { randomizeReady(); }).catch(function () {
+      document.getElementById("run-note").textContent = "A font could not be read.";
+    });
+  }
+
+  function randomizeReady() {
     var bag = pairBag(selectedGrids());
     var count = Math.max(1, Math.min(80, parseInt(document.getElementById("random-count").value, 10) || 12));
     var i;
@@ -260,7 +346,7 @@
     if (cache[key]) return cache[key];
     var left = fontById(item.a);
     var right = fontById(item.b);
-    if (!left || !right) return null;
+    if (!left || !right || !left.parsed || !right.parsed) return null;
     var made = FontRemix.remixChar(left.parsed, right.parsed, ch, item);
     cache[key] = made;
     return made;
@@ -269,7 +355,7 @@
   function drawWord(item, x, y, width, height) {
     var text = sampleText();
     var left = fontById(item.a);
-    if (!left) return "";
+    if (!left || !left.parsed) return "";
     var units = left.parsed.unitsPerEm || 1000;
     var asc = left.parsed.ascender || units * 0.8;
     var desc = left.parsed.descender || -units * 0.2;
@@ -724,6 +810,7 @@
     paintFonts();
     paintCellSelects();
   };
+  window.KVS.ensureFont = ensureFont;
 
   function applyTheme(name, persist) {
     document.body.dataset.theme = name === "dark" ? "dark" : "light";
