@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>KVS tools [Font match]</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff' stroke='%23000'/%3E%3Crect x='1' y='1' width='7' height='14' fill='%23000'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/styles.css?v=8" />
+  <link rel="stylesheet" href="css/styles.css?v=9" />
 </head>
 <body data-view="specimen">
   <header class="mast">
@@ -23,6 +23,7 @@
         <button type="button" id="view-specimen" aria-pressed="true">Specimen</button>
         <button type="button" id="view-sheet" aria-pressed="false">Sheet</button>
         <button type="button" id="view-slice" aria-pressed="false">Slice</button>
+        <button type="button" id="view-spot" aria-pressed="false">Spot</button>
         <button type="button" id="view-glyphs" aria-pressed="false">Glyphs</button>
       </div>
 
@@ -122,6 +123,7 @@
         <button type="button" id="view-specimen-2" aria-pressed="false">Specimen</button>
         <button type="button" id="view-sheet-2" aria-pressed="true">Sheet</button>
         <button type="button" id="view-slice-2" aria-pressed="false">Slice</button>
+        <button type="button" id="view-spot-2" aria-pressed="false">Spot</button>
         <button type="button" id="view-glyphs-2" aria-pressed="false">Glyphs</button>
       </div>
       <h2>Fonts</h2>
@@ -149,6 +151,7 @@
         <button type="button" id="view-specimen-3" aria-pressed="false">Specimen</button>
         <button type="button" id="view-sheet-3" aria-pressed="false">Sheet</button>
         <button type="button" id="view-slice-3" aria-pressed="true">Slice</button>
+        <button type="button" id="view-spot-3" aria-pressed="false">Spot</button>
         <button type="button" id="view-glyphs-3" aria-pressed="false">Glyphs</button>
       </div>
       <h2>Image</h2>
@@ -189,6 +192,43 @@
       <p class="note" id="slice-status"></p>
     </section>
 
+    <section class="panel" id="spot-tools" aria-label="Spot">
+      <div class="modes view-nav" role="group" aria-label="View">
+        <button type="button" id="view-specimen-4" aria-pressed="false">Specimen</button>
+        <button type="button" id="view-sheet-4" aria-pressed="false">Sheet</button>
+        <button type="button" id="view-slice-4" aria-pressed="false">Slice</button>
+        <button type="button" id="view-spot-4" aria-pressed="true">Spot</button>
+        <button type="button" id="view-glyphs-4" aria-pressed="false">Glyphs</button>
+      </div>
+      <h2>Image</h2>
+      <button type="button" id="spot-open">Add image</button>
+      <input id="spot-file" type="file" accept="image/*" hidden />
+      <p class="note" id="spot-name">No image</p>
+      <h2 class="section">Pick</h2>
+      <p class="note" id="spot-picked">Click the original.</p>
+      <label class="param" for="spot-range"><span id="spot-range-label">Range 24</span>
+        <input id="spot-range" type="range" min="0" max="100" value="24" />
+      </label>
+      <label class="param" for="spot-fill">Fill
+        <input id="spot-fill" type="color" value="#ff2a00" />
+      </label>
+      <label class="param" for="spot-opacity"><span id="spot-opacity-label">Opacity 100</span>
+        <input id="spot-opacity" type="range" min="0" max="100" value="100" />
+      </label>
+      <button type="button" id="spot-add">Add spot</button>
+      <button type="button" id="spot-new">New spot</button>
+      <h2 class="section">Layers</h2>
+      <div class="spot-row">
+        <button type="button" id="spot-original" aria-pressed="true">Original</button>
+      </div>
+      <div id="spot-layers"></div>
+      <p class="note">Click the original to pick a color. Range widens the match, and the fill covers that mask. A selected spot takes the next click. Turn layers off to hide them.</p>
+      <h2 class="section">Export</h2>
+      <button type="button" id="spot-together">Together</button>
+      <button type="button" id="spot-separate">Separately</button>
+      <p class="note" id="spot-status"></p>
+    </section>
+
     <section class="field" id="field" aria-label="Specimen">
       <div id="specimen-view">
         <canvas id="specimen" aria-label="Mixed specimen"></canvas>
@@ -209,6 +249,14 @@
         </div>
         <div class="slice-pane" id="slice-result">
           <canvas id="slice-cut" aria-label="Sliced image"></canvas>
+        </div>
+      </div>
+      <div id="spot-view">
+        <div class="slice-pane">
+          <canvas id="spot-source" aria-label="Original image"></canvas>
+        </div>
+        <div class="slice-pane">
+          <canvas id="spot-result" aria-label="Spot colors on the image"></canvas>
         </div>
       </div>
     </section>
@@ -250,8 +298,9 @@
   <script src="vendor/paper-core.min.js"></script>
   <script src="js/store.js?v=1"></script>
   <script src="js/remix.js?v=9"></script>
-  <script src="js/app.js?v=9"></script>
+  <script src="js/app.js?v=10"></script>
   <script src="js/specimen.js?v=11"></script>
   <script src="js/slice.js?v=2"></script>
+  <script src="js/spot.js?v=1"></script>
 </body>
 </html>

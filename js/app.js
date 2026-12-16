@@ -679,23 +679,36 @@
   }
 
   function showView(name) {
-    var view = name === "sheet" || name === "slice" || name === "glyphs" ? name : "specimen";
+    var view = name === "sheet" || name === "slice" || name === "spot" || name === "glyphs" ? name : "specimen";
     document.body.dataset.view = view;
-    ["", "-2", "-3"].forEach(function (suffix) {
+    ["", "-2", "-3", "-4"].forEach(function (suffix) {
       var specimen = document.getElementById("view-specimen" + suffix);
       var sheet = document.getElementById("view-sheet" + suffix);
       var slice = document.getElementById("view-slice" + suffix);
+      var spot = document.getElementById("view-spot" + suffix);
       var glyphs = document.getElementById("view-glyphs" + suffix);
       if (specimen) specimen.setAttribute("aria-pressed", view === "specimen" ? "true" : "false");
       if (sheet) sheet.setAttribute("aria-pressed", view === "sheet" ? "true" : "false");
       if (slice) slice.setAttribute("aria-pressed", view === "slice" ? "true" : "false");
+      if (spot) spot.setAttribute("aria-pressed", view === "spot" ? "true" : "false");
       if (glyphs) glyphs.setAttribute("aria-pressed", view === "glyphs" ? "true" : "false");
     });
-    document.querySelector(".name").textContent = view === "slice" ? "KVS tools [Slice]" : "KVS tools [Font match]";
-    document.getElementById("mast-note").textContent = view === "sheet" ? "SHEET  " + variations.length : view === "slice" ? "SLICE" : view === "glyphs" ? "GLYPHS" : "SPECIMEN";
+    var title = view === "slice" ? "KVS tools [Slice]" : view === "spot" ? "KVS tools [Spot]" : "KVS tools [Font match]";
+    var nameEl = document.querySelector(".name");
+    var link = nameEl.querySelector("a");
+    nameEl.textContent = "";
+    nameEl.appendChild(document.createTextNode(title + " · "));
+    if (!link) {
+      link = document.createElement("a");
+      link.href = "wordmark.html";
+      link.textContent = "Wordmark";
+    }
+    nameEl.appendChild(link);
+    document.getElementById("mast-note").textContent = view === "sheet" ? "SHEET  " + variations.length : view === "slice" ? "SLICE" : view === "spot" ? "SPOT" : view === "glyphs" ? "GLYPHS" : "SPECIMEN";
     if ((view === "specimen" || view === "glyphs") && window.KVS && window.KVS.redrawSpecimen) window.KVS.redrawSpecimen();
     if (view === "sheet") draw();
     if (view === "slice" && window.KVS && window.KVS.redrawSlice) window.KVS.redrawSlice();
+    if (view === "spot" && window.KVS && window.KVS.redrawSpot) window.KVS.redrawSpot();
   }
 
   function openSingled() {
@@ -720,6 +733,7 @@
     if (variations.length && document.body.dataset.view === "sheet") draw();
     if (window.KVS && window.KVS.redrawSpecimen) window.KVS.redrawSpecimen();
     if (window.KVS && window.KVS.redrawSlice) window.KVS.redrawSlice();
+    if (window.KVS && window.KVS.redrawSpot) window.KVS.redrawSpot();
   }
 
   document.getElementById("view-specimen").addEventListener("click", function () { showView("specimen"); });
@@ -734,6 +748,14 @@
   document.getElementById("view-glyphs").addEventListener("click", function () { showView("glyphs"); });
   document.getElementById("view-glyphs-2").addEventListener("click", function () { showView("glyphs"); });
   document.getElementById("view-glyphs-3").addEventListener("click", function () { showView("glyphs"); });
+  document.getElementById("view-glyphs-4").addEventListener("click", function () { showView("glyphs"); });
+  document.getElementById("view-spot").addEventListener("click", function () { showView("spot"); });
+  document.getElementById("view-spot-2").addEventListener("click", function () { showView("spot"); });
+  document.getElementById("view-spot-3").addEventListener("click", function () { showView("spot"); });
+  document.getElementById("view-spot-4").addEventListener("click", function () { showView("spot"); });
+  document.getElementById("view-specimen-4").addEventListener("click", function () { showView("specimen"); });
+  document.getElementById("view-sheet-4").addEventListener("click", function () { showView("sheet"); });
+  document.getElementById("view-slice-4").addEventListener("click", function () { showView("slice"); });
   document.getElementById("theme-light").addEventListener("click", function () { applyTheme("light", true); });
   document.getElementById("theme-dark").addEventListener("click", function () { applyTheme("dark", true); });
   document.getElementById("all").addEventListener("click", runAll);
