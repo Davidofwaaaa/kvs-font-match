@@ -231,6 +231,8 @@ input[type="search"], input[type="text"], input[type="number"], select {
 .spot-tools { display: grid; grid-template-columns: 36px minmax(0, 1fr) 28px; gap: 4px; margin-bottom: 4px; }
 .spot-tools button { margin: 0; width: 100%; }
 .spot-tools input[type="color"] { width: 100%; height: 28px; padding: 0; }
+.spot-range { margin: 0 0 4px; }
+.spot-range span { font-size: 11px; }
 #spot-fill { width: 100%; height: 28px; padding: 0; }
 #spot-source { cursor: crosshair; }
 #spot-name { overflow-wrap: anywhere; }

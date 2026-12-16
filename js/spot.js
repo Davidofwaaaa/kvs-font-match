@@ -195,6 +195,20 @@
     return layer.plate;
   }
 
+  function markSelected() {
+    var buttons = document.querySelectorAll("#spot-layers .spot-name");
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.setAttribute("aria-pressed", button.getAttribute("data-spot") === String(selectedId) ? "true" : "false");
+    });
+  }
+
+  function syncCardRange(layer) {
+    var input = document.querySelector('#spot-layers input[data-range="' + layer.id + '"]');
+    if (!input) return;
+    input.value = String(layer.range);
+    if (input.previousElementSibling) input.previousElementSibling.textContent = "Range " + layer.range;
+  }
+
   function labelOriginal() {
     var button = document.getElementById("spot-original");
     button.textContent = showOriginal ? "Original on" : "Original off";
@@ -216,7 +230,12 @@
       card.className = "spot-card";
       row.className = "spot-row";
       tools.className = "spot-tools";
+      var rangeWrap = document.createElement("label");
+      var rangeLabel = document.createElement("span");
+      var range = document.createElement("input");
       name.type = "button";
+      name.className = "spot-name";
+      name.setAttribute("data-spot", String(layer.id));
       name.textContent = layer.name;
       name.setAttribute("aria-pressed", layer.id === selectedId ? "true" : "false");
       name.addEventListener("click", function () {
@@ -245,6 +264,24 @@
         if (selectedId === layer.id) document.getElementById("spot-fill").value = layer.fill;
         draw();
       });
+      rangeWrap.className = "param spot-range";
+      rangeLabel.textContent = "Range " + layer.range;
+      range.type = "range";
+      range.min = "0";
+      range.max = "100";
+      range.value = String(layer.range);
+      range.setAttribute("aria-label", layer.name + " range");
+      range.setAttribute("data-range", String(layer.id));
+      range.addEventListener("input", function () {
+        selectedId = layer.id;
+        layer.range = Number(range.value);
+        layer.plate = null;
+        rangeLabel.textContent = "Range " + layer.range;
+        writeControls(layer);
+        markSelected();
+        labelPick();
+        queueDraw();
+      });
       png.type = "button";
       png.textContent = "PNG";
       png.setAttribute("aria-label", "Export " + layer.name);
@@ -264,8 +301,11 @@
       tools.appendChild(color);
       tools.appendChild(png);
       tools.appendChild(remove);
+      rangeWrap.appendChild(rangeLabel);
+      rangeWrap.appendChild(range);
       card.appendChild(row);
       card.appendChild(tools);
+      card.appendChild(rangeWrap);
       host.appendChild(card);
     });
   }
@@ -361,6 +401,7 @@
       item.fill = values.fill;
       item.opacity = values.opacity;
       item.plate = null;
+      syncCardRange(item);
     } else {
       draft.range = values.range;
       draft.fill = values.fill;
